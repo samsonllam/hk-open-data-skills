@@ -224,7 +224,8 @@ Response: `{ status, system_time, platform_list: [{ platform_id, route_list: [{ 
 - `train_length` — number of cars (1 or 2)
 - A platform whose service has ended has `end_service_status: 1` and **no `route_list` key**,
   so read it with a default (e.g. `platform.get("route_list", [])`)
-- `status: 0` — unknown stop ID
+- `status` — `1` normal; `0` unknown stop ID; `2` no train information. `2` is what the API
+  returns overnight after the last train: every platform is listed with only its `platform_id`
 
 Stop IDs are numbers from 1 to 920 (e.g. 1 = Tuen Mun Ferry Pier). See
 [references/lrt-stations.md](references/lrt-stations.md) for the full list with the routes serving each stop.

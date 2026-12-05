@@ -270,9 +270,11 @@ def _():
 def _():
     d = fetch_json(MTR + "lrt/getSchedule?station_id=1")
     has_keys(d, ["status", "system_time", "platform_list"], "lrt")
+    need(d["status"] in (1, 2), f"undocumented status {d['status']!r} for a valid stop")
     for plat in d["platform_list"]:
         has_keys(plat, ["platform_id"], "platform")
-        need("route_list" in plat or "end_service_status" in plat, f"platform has neither route_list nor end_service_status: {sorted(plat)}")
+        if d["status"] == 1:  # status 2 (overnight, no train information) lists bare platform IDs
+            need("route_list" in plat or "end_service_status" in plat, f"platform has neither route_list nor end_service_status: {sorted(plat)}")
         for train in plat.get("route_list", []):
             has_keys(train, ["route_no", "dest_en", "dest_ch", "time_en", "time_ch", "train_length"], "route_list[]")
     need(fetch_json(MTR + "lrt/getSchedule?station_id=999").get("status") == 0, "unknown stop ID 999 was not rejected")

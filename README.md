@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="assets/banner.svg" alt="HK Open Data Skills: agent skills for Hong Kong's public open data" width="100%">
+</p>
+
 # 🇭🇰 HK Open Data Skills
 
 [![Validate](https://github.com/samsonllam/hk-open-data-skills/actions/workflows/validate.yml/badge.svg)](https://github.com/samsonllam/hk-open-data-skills/actions/workflows/validate.yml)

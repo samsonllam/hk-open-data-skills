@@ -5,6 +5,14 @@ and versions follow the scheme in [CONTRIBUTING.md](CONTRIBUTING.md#releases).
 
 ## [Unreleased]
 
+### Added
+
+- README banner (`assets/banner.svg`).
+
+### Fixed
+
+- **hk-transport**: Light Rail returns `status: 2` with bare platform IDs after the last train. Documented, and the live check no longer fails overnight.
+
 ## [1.0.0] - 2026-12-06
 
 First tagged release. Every skill was re-verified field by field against the live APIs and the providers'

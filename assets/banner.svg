@@ -1,0 +1,118 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 360" width="1280" height="360" role="img" aria-labelledby="t d">
+  <title id="t">HK Open Data Skills</title>
+  <desc id="d">Agent skills for Hong Kong's public open data: weather, buses, MTR, parking, A&amp;E waits, holidays and more.</desc>
+  <defs>
+    <linearGradient id="sky" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#071a33"/>
+      <stop offset="0.6" stop-color="#0d2f52"/>
+      <stop offset="1" stop-color="#11456a"/>
+    </linearGradient>
+    <linearGradient id="tower" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#3ddbd0"/>
+      <stop offset="1" stop-color="#1b6f8f"/>
+    </linearGradient>
+    <linearGradient id="towerDim" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#2a9db0"/>
+      <stop offset="1" stop-color="#17506f"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="0.82" cy="0.3" r="0.55">
+      <stop offset="0" stop-color="#3ddbd0" stop-opacity="0.22"/>
+      <stop offset="1" stop-color="#3ddbd0" stop-opacity="0"/>
+    </radialGradient>
+    <pattern id="dots" width="28" height="28" patternUnits="userSpaceOnUse">
+      <circle cx="2" cy="2" r="1.2" fill="#ffffff" fill-opacity="0.06"/>
+    </pattern>
+    <pattern id="windows" width="10" height="12" patternUnits="userSpaceOnUse">
+      <rect x="3" y="4" width="3" height="4" fill="#fff6c9" fill-opacity="0.55"/>
+    </pattern>
+    <clipPath id="frame"><rect width="1280" height="360" rx="18"/></clipPath>
+  </defs>
+
+  <g clip-path="url(#frame)" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', 'PingFang HK', 'Microsoft JhengHei', 'Noto Sans CJK TC', sans-serif">
+    <rect width="1280" height="360" fill="url(#sky)"/>
+    <rect width="1280" height="360" fill="url(#dots)"/>
+    <rect width="1280" height="360" fill="url(#glow)"/>
+
+    <!-- hills -->
+    <path d="M700 300 C790 236 860 262 950 222 S1090 196 1160 236 S1250 262 1280 250 L1280 300 Z" fill="#0b2947"/>
+
+    <!-- signal from the tallest tower -->
+    <g fill="none" stroke="#3ddbd0" stroke-linecap="round" stroke-width="2.5">
+      <path d="M1029 62 a18 18 0 0 1 28 0" stroke-opacity="0.9"/>
+      <path d="M1019 52 a32 32 0 0 1 48 0" stroke-opacity="0.55"/>
+      <path d="M1009 42 a46 46 0 0 1 68 0" stroke-opacity="0.28"/>
+    </g>
+
+    <!-- skyline -->
+    <g>
+      <rect x="800" y="210" width="44" height="90" fill="url(#towerDim)"/>
+      <rect x="848" y="170" width="36" height="130" fill="url(#tower)"/>
+      <rect x="888" y="230" width="52" height="70" fill="url(#towerDim)"/>
+      <rect x="944" y="130" width="30" height="170" fill="url(#tower)"/>
+      <rect x="978" y="190" width="48" height="110" fill="url(#towerDim)"/>
+      <path d="M1030 300 V104 L1043 78 L1056 104 V300 Z" fill="url(#tower)"/>
+      <rect x="1041.5" y="66" width="3" height="16" fill="#3ddbd0"/>
+      <rect x="1060" y="160" width="54" height="140" fill="url(#towerDim)"/>
+      <rect x="1118" y="205" width="40" height="95" fill="url(#tower)"/>
+      <rect x="1162" y="140" width="34" height="160" fill="url(#towerDim)"/>
+      <rect x="1200" y="220" width="48" height="80" fill="url(#tower)"/>
+    </g>
+    <g fill="url(#windows)">
+      <rect x="800" y="210" width="44" height="90"/>
+      <rect x="848" y="170" width="36" height="130"/>
+      <rect x="888" y="230" width="52" height="70"/>
+      <rect x="944" y="130" width="30" height="170"/>
+      <rect x="978" y="190" width="48" height="110"/>
+      <rect x="1030" y="108" width="26" height="192"/>
+      <rect x="1060" y="160" width="54" height="140"/>
+      <rect x="1118" y="205" width="40" height="95"/>
+      <rect x="1162" y="140" width="34" height="160"/>
+      <rect x="1200" y="220" width="48" height="80"/>
+    </g>
+
+    <!-- harbour -->
+    <rect y="300" width="1280" height="60" fill="#061427" fill-opacity="0.72"/>
+    <g fill="none" stroke="#3ddbd0" stroke-opacity="0.35" stroke-width="2" stroke-linecap="round">
+      <path d="M820 318 q12 -6 24 0 t24 0 t24 0"/>
+      <path d="M960 334 q12 -6 24 0 t24 0 t24 0 t24 0"/>
+      <path d="M1120 320 q12 -6 24 0 t24 0 t24 0"/>
+    </g>
+
+    <!-- live data tags -->
+    <g font-size="15" font-weight="600" text-anchor="middle">
+      <g>
+        <path d="M866 168 V146" stroke="#ffffff" stroke-opacity="0.45" stroke-width="1.5"/>
+        <rect x="830" y="118" width="72" height="28" rx="14" fill="#ffffff" fill-opacity="0.95"/>
+        <text x="866" y="137.500" fill="#0d2f52">24°C</text>
+      </g>
+      <g>
+        <path d="M959 128 V106" stroke="#ffffff" stroke-opacity="0.45" stroke-width="1.5"/>
+        <rect x="918" y="78" width="82" height="28" rx="14" fill="#ffffff" fill-opacity="0.95"/>
+        <text x="959" y="97.500" fill="#0d2f52">P · 123</text>
+      </g>
+      <g>
+        <path d="M1179 138 V116" stroke="#ffffff" stroke-opacity="0.45" stroke-width="1.5"/>
+        <rect x="1138" y="88" width="82" height="28" rx="14" fill="#ffffff" fill-opacity="0.95"/>
+        <text x="1179" y="107.500" fill="#0d2f52">3 min</text>
+      </g>
+    </g>
+
+    <!-- text -->
+    <text x="72" y="92" font-size="16" font-weight="700" letter-spacing="2.4" fill="#5eead4">AGENT SKILLS · 香港公開數據</text>
+    <text x="70" y="160" font-size="64" font-weight="800" letter-spacing="-1" fill="#ffffff">HK Open Data Skills</text>
+    <text x="72" y="203" font-size="21" fill="#c7d7ea">Weather, buses, MTR, parking, A&amp;E waits, holidays and more.</text>
+
+    <rect x="72" y="230" width="392" height="50" rx="12" fill="#ffffff" fill-opacity="0.08" stroke="#ffffff" stroke-opacity="0.18"/>
+    <text x="94" y="262" font-size="20" font-weight="700" fill="#5eead4">›</text>
+    <text x="116" y="262" font-size="19" fill="#eef4fb">而家荃灣有冇落雨？下一班車幾時到？</text>
+
+    <g font-size="14" font-weight="600" text-anchor="middle" fill="#d8e6f5">
+      <rect x="72" y="313" width="112" height="28" rx="14" fill="#ffffff" fill-opacity="0.1"/>
+      <text x="128" y="332">No API keys</text>
+      <rect x="194" y="313" width="140" height="28" rx="14" fill="#ffffff" fill-opacity="0.1"/>
+      <text x="264" y="332">Official sources</text>
+      <rect x="344" y="313" width="112" height="28" rx="14" fill="#ffffff" fill-opacity="0.1"/>
+      <text x="400" y="332">MIT licensed</text>
+    </g>
+  </g>
+</svg>
