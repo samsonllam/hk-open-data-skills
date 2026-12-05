@@ -5,6 +5,10 @@ and versions follow the scheme in [CONTRIBUTING.md](CONTRIBUTING.md#releases).
 
 ## [Unreleased]
 
+### Added
+
+- README banner (`assets/banner.svg`).
+
 ## [1.0.0] - 2026-12-06
 
 First tagged release. Every skill was re-verified field by field against the live APIs and the providers'
