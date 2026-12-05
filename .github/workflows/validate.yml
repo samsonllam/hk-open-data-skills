@@ -1,0 +1,20 @@
+name: Validate
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  lint:
+    name: Lint skills
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Check frontmatter, links and README listing
+        run: python3 scripts/validate_skills.py
+      - name: Compile scripts
+        run: python3 -m py_compile scripts/*.py

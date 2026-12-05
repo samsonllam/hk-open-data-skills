@@ -1,0 +1,84 @@
+name: Endpoint check
+
+# Calls the live Hong Kong APIs and compares them with what the skills document.
+# Runs weekly, on demand, and on pull requests that touch a skill.
+on:
+  schedule:
+    - cron: "0 1 * * 1" # Mondays 09:00 Hong Kong time
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - "hk-*/**"
+      - "scripts/**"
+      - "README.md"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: endpoint-check-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    name: Live API contract check
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Station tables match MTR open data
+        id: stations
+        continue-on-error: true
+        run: python3 scripts/gen_stations.py --check
+
+      - name: Endpoints match the documentation
+        id: endpoints
+        continue-on-error: true
+        run: python3 scripts/check_endpoints.py --report report.md
+
+      - name: Add results to the job summary
+        if: always()
+        run: |
+          {
+            echo "## Endpoint check"
+            echo "- Station tables: ${{ steps.stations.outcome }}"
+            echo "- Endpoints: ${{ steps.endpoints.outcome }}"
+            echo
+            cat report.md 2>/dev/null || true
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Open or update a drift issue
+        if: >-
+          github.event_name != 'pull_request' &&
+          (steps.stations.outcome == 'failure' || steps.endpoints.outcome == 'failure')
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          {
+            echo "The scheduled endpoint check found a difference between the live APIs and the skill docs."
+            echo
+            echo "- Station tables: ${{ steps.stations.outcome }} (fix with \`python3 scripts/gen_stations.py\`)"
+            echo "- Endpoints: ${{ steps.endpoints.outcome }}"
+            echo
+            cat report.md 2>/dev/null || true
+            echo
+            echo "Run: $RUN_URL"
+          } > body.md
+          gh label create endpoint-drift --color D93F0B \
+            --description "A live API no longer matches the docs" --force
+          existing=$(gh issue list --label endpoint-drift --state open --json number --jq '.[0].number')
+          if [ -n "$existing" ]; then
+            gh issue comment "$existing" --body-file body.md
+          else
+            gh issue create --title "Endpoint check failed: APIs have drifted from the docs" \
+              --label endpoint-drift --body-file body.md
+          fi
+
+      - name: Fail the job if anything drifted
+        if: steps.stations.outcome == 'failure' || steps.endpoints.outcome == 'failure'
+        run: exit 1

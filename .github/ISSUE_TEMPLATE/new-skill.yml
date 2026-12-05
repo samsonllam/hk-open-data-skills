@@ -1,0 +1,29 @@
+name: New skill or data source
+description: Suggest a Hong Kong open dataset that deserves a skill, or an addition to an existing one.
+labels: [enhancement]
+body:
+  - type: input
+    id: source
+    attributes:
+      label: Data source
+      description: Who publishes it, with a link to the dataset or API documentation.
+    validations:
+      required: true
+  - type: textarea
+    id: questions
+    attributes:
+      label: Questions it would answer
+      description: Two or three things a user would actually ask.
+      placeholder: |
+        - 而家紅隧塞唔塞車？
+        - How long is the queue at the Lok Ma Chau crossing?
+    validations:
+      required: true
+  - type: checkboxes
+    id: requirements
+    attributes:
+      label: Requirements
+      options:
+        - label: The API needs no key or registration
+        - label: The data comes from an official or operator source
+        - label: The terms of use allow this kind of access
