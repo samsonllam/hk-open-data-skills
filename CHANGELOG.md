@@ -1,0 +1,68 @@
+# Changelog
+
+Notable changes to the skills. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
+and versions follow the scheme in [CONTRIBUTING.md](CONTRIBUTING.md#releases).
+
+## [Unreleased]
+
+Every skill was re-verified field by field against the live APIs and the providers'
+specifications on 2026-12-06.
+
+### Fixed
+
+- **hk-transport**
+  - Light Rail stop table: 60 of 61 entries were wrong and 14 stops were missing. Now generated from MTR open data.
+  - MTR station table: 9 wrong entries (e.g. `HIM`→`HIK` Hin Keng, `SAP`→`SOH` South Horizons,
+    Tsuen Wan Line `LAK`/`LCK` swapped, Sham Shui Po listed as `SKM`) and 5 missing stations.
+    Kwun Tong Line no longer lists Tsuen Wan Line stations. Now generated from MTR open data.
+  - NLB stops and ETA returned empty results through the v1 path. Switched to v2.
+- **hk-geodata**
+  - `geodata.gov.hk` no longer resolves. The Location Search API is now called on `www.map.gov.hk`.
+  - The grid-to-WGS84 approximation was about 20 km off. Replaced with a formula accurate to
+    about 40 m, and documented the Lands Department transformation API for precise results.
+- **hk-hospital**
+  - Hospital list: St John Hospital (Cheung Chau) was missing and Tang Shiu Kin Hospital was listed in error.
+  - `manageT3case` does not exist. `t45p50` / `t45p95` (categories IV & V) were described as not reported.
+  - `manageT1case` / `manageT2case` mean "currently managing such a case", not "accepts this category".
+- **hk-parking**
+  - `vacancy_type` values are `A` / `B` / `C` (actual number / flag only / closed), not A/L/F.
+  - `data=info,vacancy` returns information only. The workflow now makes two calls and joins on `park_Id`.
+  - Documented `vacancy: -1` (no data from the operator) and `opening_status`.
+- **hk-finance**, **hk-mortgage**
+  - Date filtering used `choose=by_date`, which returns HTTP 400. `choose` takes the name of the date field.
+  - The exchange rate endpoint does support `sortby`.
+- **hk-holidays**
+  - The parsing example crashed on the UTF-8 byte order mark at the start of the response.
+- **hk-weather**
+  - Night-time icons 70–77 were mislabelled. `uvindex` is an empty string at night, not an object.
+- **hk-facilities**
+  - `facility-tc.json` is the tennis courts dataset, not a Traditional Chinese version.
+
+### Added
+
+- **hk-facilities**: swimming pools, beaches, fitness rooms, sports grounds, courts, pitches,
+  barbecue sites and other LCSD datasets.
+- **hk-parking**: `extent` (bounding box) and `lang` parameters, `category` and `vacancyUNL` fields.
+- **hk-transport**: ETA field lists for Citybus, GMB and NLB; GMB `eta/stop` and timetable headways;
+  MTR error handling; which way `UP` and `DOWN` run on each line; filtering bus ETAs by direction;
+  Light Rail platforms whose service has ended.
+- **hk-geodata**, **hk-parking**: distance helper and guidance for building a bounding box.
+- **hk-weather**: structure of `warnsum`, `warningInfo` and `swt` with all warning codes;
+  `month`/`day`/`year` filters for the astronomical and climate datasets.
+- **hk-hospital**, **hk-holidays**: Simplified Chinese endpoints. Helper for parsing waiting time text.
+- `scripts/check_endpoints.py`, `scripts/gen_stations.py`, `scripts/validate_skills.py`.
+- Weekly GitHub Actions run that checks the live APIs and opens an issue on drift.
+- `LICENSE`, `CONTRIBUTING.md`, `CODE_OF_CONDUCT.md`, `SECURITY.md`, issue and pull request templates.
+
+### Changed
+
+- Removed hard-coded route and car park counts that had gone stale.
+- RTHK feeds use `https://`.
+- `hk-open-data` is now a compact quick reference that points to the single-topic skills.
+- README: disclaimer, data source attribution and terms of use.
+
+## Earlier history
+
+February 2026, before this changelog and before any tagged release: first public version with
+`hk-weather`, `hk-transport`, `hk-parking`, `hk-geodata`, `hk-hospital`, `hk-news`, `hk-finance`,
+`hk-facilities`, `hk-holidays`, `hk-mortgage` and `hk-open-data`. See the git history for details.

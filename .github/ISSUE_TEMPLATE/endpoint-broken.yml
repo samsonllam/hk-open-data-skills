@@ -1,0 +1,50 @@
+name: Endpoint or field is wrong
+description: An API in a skill is dead, moved, or returns something different from what the skill says.
+labels: [endpoint-drift]
+body:
+  - type: dropdown
+    id: skill
+    attributes:
+      label: Skill
+      options:
+        - hk-weather
+        - hk-transport
+        - hk-parking
+        - hk-geodata
+        - hk-hospital
+        - hk-news
+        - hk-finance
+        - hk-mortgage
+        - hk-holidays
+        - hk-facilities
+        - hk-open-data
+    validations:
+      required: true
+  - type: input
+    id: url
+    attributes:
+      label: Request URL
+      description: The exact URL you called.
+      placeholder: https://rt.data.gov.hk/v1/transport/mtr/getSchedule.php?line=TWL&sta=CEN
+    validations:
+      required: true
+  - type: textarea
+    id: documented
+    attributes:
+      label: What the skill says
+      description: Quote the line from SKILL.md.
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: What the API actually returns
+      description: Paste the response, or the relevant part. Include the HTTP status if it is an error.
+      render: json
+    validations:
+      required: true
+  - type: input
+    id: checked
+    attributes:
+      label: When you checked
+      placeholder: 2026-12-06 14:30 HKT
