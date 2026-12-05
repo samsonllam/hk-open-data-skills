@@ -45,8 +45,8 @@ curl -s "https://data.weather.gov.hk/weatherAPI/opendata/weather.php?dataType=wa
   is `{ place, max, unit }` (mm in the past hour), `warningMessage` is a list or `""`.
   `uvindex` is an empty string at night. It has no text description of the weather
 - For a description in words, use `dataType=flw` (`generalSituation`, `forecastDesc`, `outlook`)
-- `fnd`: `weatherForecast[]` has `forecastDate`, `forecastWeather`, `forecastMaxtemp.value`, `forecastMintemp.value`
-In `fnd`, pick the day by `forecastDate` (`YYYYMMDD`): the first entry can be today or tomorrow.
+- `fnd`: `weatherForecast[]` has `forecastDate`, `forecastWeather`, `forecastMaxtemp.value`, `forecastMintemp.value`.
+  Pick the day by `forecastDate` (`YYYYMMDD`): the first entry can be today or tomorrow
 
 ### Transport
 ```bash
