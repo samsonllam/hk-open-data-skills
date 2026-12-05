@@ -1,6 +1,7 @@
 ---
 name: hk-mortgage
 description: Query Hong Kong residential mortgage statistics from the Hong Kong Monetary Authority (HKMA). Use when the user asks about mortgage rates, property loan data, housing loan statistics, mortgage approval numbers, or the state of the Hong Kong property lending market.
+license: MIT
 ---
 
 # HK Mortgage Skill
@@ -18,8 +19,8 @@ curl -s "https://api.hkma.gov.hk/public/market-data-and-statistics/monthly-stati
 # Latest record only
 curl -s "https://api.hkma.gov.hk/public/market-data-and-statistics/monthly-statistical-bulletin/banking/residential-mortgage-survey?sortby=end_of_month&sortorder=desc&pagesize=1"
 
-# Date range
-curl -s "...?choose=by_date&from=2025-01&to=2025-12&sortby=end_of_month&sortorder=desc"
+# Date range: `choose` names the date field that from/to apply to
+curl -s "https://api.hkma.gov.hk/public/market-data-and-statistics/monthly-statistical-bulletin/banking/residential-mortgage-survey?choose=end_of_month&from=2025-01&to=2025-12"
 ```
 
 ## Response Format
@@ -71,8 +72,11 @@ curl -s "...?choose=by_date&from=2025-01&to=2025-12&sortby=end_of_month&sortorde
 | `sortby` | Sort field | `end_of_month` |
 | `sortorder` | Direction | `desc` |
 | `pagesize` | Results per page | `10` |
-| `choose` | Filter mode | `by_date` |
-| `from` / `to` | Date range | `2025-01` / `2025-12` |
+| `choose` | Name of the date field that `from`/`to` apply to | `end_of_month` |
+| `from` / `to` | Month range, inclusive (`YYYY-MM`) | `2025-01` / `2025-12` |
+
+`choose=end_of_month` is required for `from`/`to` to work. A wrong value such as `by_date` returns HTTP 400.
+Records come newest first by default.
 
 ## Tips
 

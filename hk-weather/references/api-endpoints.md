@@ -1,10 +1,13 @@
-# HK Observatory API Reference
+# HKO Open Data API Reference
 
-Base URL: `https://data.weather.gov.hk/weatherAPI/opendata/weather.php`
+Based on the Hong Kong Observatory Open Data API Documentation (v1.13, September 2025):
+<https://data.weather.gov.hk/weatherAPI/doc/HKO_Open_Data_API_Documentation.pdf>
 
 ## Endpoints
 
-All endpoints use GET with query params `dataType` and `lang` (en/tc/sc).
+Base: `https://data.weather.gov.hk/weatherAPI/opendata/weather.php`
+
+All endpoints use GET with query params `dataType` and `lang` (`en` / `tc` / `sc`).
 
 ### Current Weather (`rhrread`)
 ```
@@ -14,9 +17,14 @@ Returns: rainfall (by district), temperature, humidity, UV index, weather icon, 
 
 **Response keys**: `rainfall`, `icon`, `iconUpdateTime`, `uvindex`, `updateTime`, `temperature`, `warningMessage`, `mintempFrom00To09`, `rainfallFrom00To12`, `rainfallLastMonth`, `rainfallJanuaryToLastMonth`, `tcmessage`, `humidity`
 
-**rainfall.data[]**: `{ unit, place, max, main }` — district-level rainfall in mm
-**temperature.data[]**: `{ place, value, unit }` — station temperatures in °C
-**humidity.data[]**: `{ unit, value, place }` — humidity readings in %
+Optional keys that only appear when relevant: `rainstormReminder`, `specialWxTips`.
+
+- **rainfall.data[]**: `{ unit, place, max, main }` — district rainfall in mm; `main` is `"TRUE"` when the gauge is under maintenance
+- **temperature.data[]**: `{ place, value, unit }` — station temperatures in °C
+- **humidity.data[]**: `{ unit, value, place }` — relative humidity in %
+- **uvindex**: `{ data: [{ place, value, desc }], recordDesc }`, or `""` when there is no reading (e.g. at night)
+- **warningMessage**: list of strings, or `""` when there is none
+- **tcmessage**: list of strings, or `""` when there is no tropical cyclone
 
 ### 9-Day Forecast (`fnd`)
 ```
@@ -27,6 +35,8 @@ Returns: general weather situation, 9-day forecast, sea temp, soil temp.
 **Response keys**: `generalSituation`, `weatherForecast`, `updateTime`, `seaTemp`, `soilTemp`
 
 **weatherForecast[]**: `{ forecastDate, week, forecastWind, forecastWeather, forecastMaxtemp, forecastMintemp, forecastMaxrh, forecastMinrh, ForecastIcon, PSR }`
+
+`forecastDate` is `YYYYMMDD`. The temperature and humidity fields are `{ value, unit }` objects.
 
 ### Local Weather Forecast (`flw`)
 ```
@@ -40,64 +50,128 @@ Returns: general situation, TC info, fire danger warning, forecast description, 
 ```
 ?dataType=warnsum&lang=en
 ```
-Returns: active weather warnings (empty object `{}` if none).
+Returns `{}` when no warning is in force. Otherwise an object keyed by warning statement code:
 
-**Warning types**: Amber/Red/Black Rainstorm, T1/T3/T8/T9/T10 Typhoon, Thunderstorm, Very Hot/Cold Weather, Frost, Landslip, Tsunami, Fire Danger (Yellow/Red)
+```json
+{
+  "WTS": {
+    "name": "Thunderstorm Warning",
+    "code": "WTS",
+    "actionCode": "EXTEND",
+    "issueTime": "2020-09-24T11:40:00+08:00",
+    "expireTime": "2020-09-24T19:30:00+08:00",
+    "updateTime": "2020-09-24T05:00:00+08:00"
+  }
+}
+```
+
+- `actionCode` — `ISSUE`, `REISSUE`, `CANCEL`, `EXTEND` or `UPDATE`
+- `type` — present for warnings with levels (e.g. `"Red"`, `"Strong Wind Signal No. 3"`)
+- `expireTime` — only present for warnings with an expiry (thunderstorm)
+
+| Key | Warning | `code` values |
+|-----|---------|---------------|
+| `WTCSGNL` | Tropical Cyclone Warning Signal 熱帶氣旋警告信號 | `TC1`, `TC3`, `TC8NE`, `TC8SE`, `TC8NW`, `TC8SW`, `TC9`, `TC10`, `CANCEL` |
+| `WRAIN` | Rainstorm Warning Signal 暴雨警告信號 | `WRAINA` (Amber), `WRAINR` (Red), `WRAINB` (Black) |
+| `WTS` | Thunderstorm Warning 雷暴警告 | `WTS` |
+| `WHOT` | Very Hot Weather Warning 酷熱天氣警告 | `WHOT` |
+| `WCOLD` | Cold Weather Warning 寒冷天氣警告 | `WCOLD` |
+| `WFIRE` | Fire Danger Warning 火災危險警告 | `WFIREY` (Yellow), `WFIRER` (Red) |
+| `WMSGNL` | Strong Monsoon Signal 強烈季候風信號 | `WMSGNL` |
+| `WL` | Landslip Warning 山泥傾瀉警告 | `WL` |
+| `WFNTSA` | Special Announcement on Flooding in the Northern New Territories 新界北部水浸特別報告 | `WFNTSA` |
+| `WFROST` | Frost Warning 霜凍警告 | `WFROST` |
+| `WTMW` | Tsunami Warning 海嘯警告 | `WTMW` |
 
 ### Warning Information (`warningInfo`)
 ```
 ?dataType=warningInfo&lang=en
 ```
-Returns: detailed warning info with descriptions (empty `{}` if none).
+Returns `{}` when there is none. Otherwise:
+
+```json
+{
+  "details": [
+    {
+      "contents": ["The Strong Monsoon Signal was issued at 11:15 a.m."],
+      "warningStatementCode": "WMSGNL",
+      "updateTime": "2020-09-24T11:15:00+08:00"
+    }
+  ]
+}
+```
+
+`subtype` is also present for fire danger, rainstorm and tropical cyclone warnings
+(same values as `code` above). `WTCPRE8` (Pre-No. 8 Special Announcement) can appear here.
 
 ### Special Weather Tips (`swt`)
 ```
 ?dataType=swt&lang=en
 ```
-Returns: `{ swt: [...] }` — special weather tips from HKO.
+Returns: `{ swt: [{ desc, updateTime }] }` — `swt` is an empty list when there are no tips.
 
 ### Weather Icons
 Icon numbers map to conditions:
-- 50: Sunny
-- 51: Sunny Periods
-- 52: Sunny Intervals
-- 53: Sunny Periods with Showers
-- 54: Sunny Intervals with Showers
-- 60: Cloudy
-- 61: Overcast
-- 62: Light Rain
-- 63: Rain
-- 64: Heavy Rain
-- 65: Thunderstorms
-- 70: Fine (Night)
-- 71: Fine (Night)
-- 72: Cloudy (Night)
-- 73: Showers (Night)
-- 76: Mainly Cloudy
-- 77: Mainly Fine
-- 80: Windy
-- 81: Dry
-- 82: Humid
-- 83: Fog
-- 84: Mist
-- 85: Haze
-- 90: Hot
-- 91: Warm
-- 92: Cool
-- 93: Cold
+
+| Icon | Meaning |
+|------|---------|
+| 50 | Sunny |
+| 51 | Sunny Periods |
+| 52 | Sunny Intervals |
+| 53 | Sunny Periods with A Few Showers |
+| 54 | Sunny Intervals with Showers |
+| 60 | Cloudy |
+| 61 | Overcast |
+| 62 | Light Rain |
+| 63 | Rain |
+| 64 | Heavy Rain |
+| 65 | Thunderstorms |
+| 70–75 | Fine (night-time only; the six icons show the moon phase) |
+| 76 | Mainly Cloudy (night-time only) |
+| 77 | Mainly Fine (night-time only) |
+| 80 | Windy |
+| 81 | Dry |
+| 82 | Humid |
+| 83 | Fog |
+| 84 | Mist |
+| 85 | Haze |
+| 90 | Hot |
+| 91 | Warm |
+| 92 | Cool |
+| 93 | Cold |
+
+## Astronomical and Climate Data
+
+Base: `https://data.weather.gov.hk/weatherAPI/opendata/opendata.php`
+
+| dataType | Data | Required params | Optional params |
+|----------|------|-----------------|-----------------|
+| `SRS` | Sunrise, sun transit, sunset | `year`, `rformat=json` | `month`, `day` |
+| `MRS` | Moonrise, moon transit, moonset | `year`, `rformat=json` | `month`, `day` |
+| `CLMTEMP` | Daily mean temperature | `station`, `rformat=json` | `year`, `month` |
+| `CLMMAXT` | Daily maximum temperature | `station`, `rformat=json` | `year`, `month` |
+| `CLMMINT` | Daily minimum temperature | `station`, `rformat=json` | `year`, `month` |
+
+`station=HKO` is the Observatory headquarters, with records from 1884.
+
+## Lunar Date
+```
+https://data.weather.gov.hk/weatherAPI/opendata/lunardate.php?date=YYYYMMDD
+```
+Returns `{ LunarYear, LunarDate }` in Chinese.
 
 ## Earthquake API
 ```
 https://data.weather.gov.hk/weatherAPI/opendata/earthquake.php?dataType=qem&lang=en
 ```
-Returns: latest felt/significant earthquake info with lat, lon, magnitude, region, time.
+Returns the latest quick earthquake message: `{ lat, lon, mag, region, ptime, updateTime }`.
 
 ## Language Codes
 - `en` — English
 - `tc` — Traditional Chinese (繁體中文)
 - `sc` — Simplified Chinese (简体中文)
 
-## Rate Limits
+## Usage Notes
 - No API key required
 - No documented rate limits (be reasonable, cache responses)
-- Data updates roughly every 10-60 minutes depending on type
+- Data updates roughly every 10–60 minutes depending on type
