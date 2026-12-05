@@ -22,8 +22,9 @@ spaces, make both calls with the same filters and join the results on `park_Id`.
 ```bash
 curl -s "https://api.data.gov.hk/v1/carpark-info-vacancy?data=info&vehicleTypes=privateCar"
 ```
-Returns name, address, district, lat/lon, opening status and, for most car parks, opening hours,
-facilities, height limits, payment methods and fees.
+Returns name, address, district, lat/lon and opening status for every car park. Most also have
+height limits, a phone number and a website. Only a few dozen carry opening hours, facilities,
+payment methods and fees.
 
 ### Car Park Vacancy (real-time)
 ```bash
@@ -84,9 +85,11 @@ def metres_between(lat1, lon1, lat2, lon2):
 ```
 
 - Always present: `park_Id`, `name`, `displayAddress`, `district`, `latitude`, `longitude`, `opening_status`
-- Optional (check before use): `nature`, `carpark_Type`, `contactNo`, `website`, `openingHours`,
-  `heightLimits`, `facilities`, `paymentMethods`, and fee details under `privateCar` / `LGV` / …
-- `opening_status` — `OPEN` or `CLOSED` right now. Many car parks close overnight
+- Usually present: `heightLimits`, `contactNo`, `website`
+- Rare (the example above is one of the few complete records; check before use): `nature`,
+  `carpark_Type`, `openingHours`, `facilities`, `paymentMethods`, and fee details under `privateCar` / `LGV` / …
+- `opening_status` — `OPEN` or `CLOSED` right now. Many car parks are marked closed overnight.
+  Because `openingHours` is usually missing, you normally cannot say when a closed one reopens
 - In an info response `privateCar` is an **object** of fees and privileges. Vacancy is not in it
 
 ### Vacancy response

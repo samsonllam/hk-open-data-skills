@@ -19,8 +19,8 @@ Query real-time Hong Kong public transport data. No API key needed.
 | MTR 港鐵 | `https://rt.data.gov.hk/v1/transport/mtr/getSchedule.php` |
 | Light Rail 輕鐵 | `https://rt.data.gov.hk/v1/transport/mtr/lrt/getSchedule` |
 
-All return JSON. ETA lists are empty outside service hours, so an empty list is
-not an error.
+All return JSON. Outside service hours the ETA list is empty, or (KMB, Citybus) contains a
+row with `eta: null`. Neither is an error: it means there is no prediction right now.
 
 ## KMB Bus API
 
@@ -156,8 +156,12 @@ Response: `{ data: [{ route_id, region, route_code, description_en, description_
 A route code can have several variations, each with its own `route_id`.
 `route_seq` is `1` or `2` for the two directions.
 
-`headways[]` is the timetable: `{ weekdays: [Mon…Sun booleans], public_holiday, start_time, end_time, frequency, frequency_upper }`
-with `frequency` in minutes. Use it to tell the user when service starts again if the ETA list is empty.
+`headways[]` is the timetable: `{ weekdays: [Mon…Sun booleans], public_holiday, start_time, end_time, frequency, frequency_upper }`.
+- `frequency` is minutes between departures; when `frequency_upper` is set the headway is a range (e.g. 5–7 minutes)
+- `public_holiday: true` marks the rows that apply on public holidays
+- An `end_time` earlier than `start_time` (e.g. 20:25 to 00:25) runs past midnight
+
+Use it to tell the user when service starts again if the ETA list is empty.
 
 ### Route Stops
 ```bash
@@ -188,7 +192,9 @@ curl -s "https://rt.data.gov.hk/v2/transport/nlb/route.php?action=list"
 ```
 Response: `{ routes: [{ routeId, routeNo, routeName_e, routeName_c, routeName_s, overnightRoute, specialRoute }] }`
 
-`routeId` is not the route number. Each direction has its own `routeId`.
+`routeId` is not the route number. Each direction has its own `routeId`, and a route number
+can have further variants (different origins or routings), so one `routeNo` may map to more
+than two `routeId`s. Choose by `routeName_e` / `routeName_c`, which reads "origin > destination".
 
 ### Route Stops
 ```bash
@@ -230,4 +236,4 @@ Stop IDs are numbers from 1 to 920 (e.g. 1 = Tuen Mun Ferry Pier). See
 - For MTR, show both directions and name the destination, not just "UP"/"DOWN"
 - Use 🚌 for bus, 🚐 for minibus, 🚇 for MTR, 🚃 for Light Rail
 - Format times relative to now: "3 分鐘後", "12:45 (5 min)"
-- If the list is empty, say there is no service or no prediction right now rather than "error"
+- If the list is empty or every `eta` is `null`, say there is no service or no prediction right now rather than "error"

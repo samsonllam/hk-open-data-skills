@@ -40,7 +40,12 @@ curl -s "https://data.weather.gov.hk/weatherAPI/opendata/weather.php?dataType=fn
 # Warnings in force ({} = none)
 curl -s "https://data.weather.gov.hk/weatherAPI/opendata/weather.php?dataType=warnsum&lang=en"
 ```
-`lang` is `en`, `tc` or `sc`. In `rhrread`, `uvindex` is an empty string at night.
+`lang` is `en`, `tc` or `sc`.
+- `rhrread`: `temperature.data[]` and `humidity.data[]` are `{ place, value, unit }`, `rainfall.data[]`
+  is `{ place, max, unit }` (mm in the past hour), `warningMessage` is a list or `""`.
+  `uvindex` is an empty string at night. It has no text description of the weather
+- For a description in words, use `dataType=flw` (`generalSituation`, `forecastDesc`, `outlook`)
+- `fnd`: `weatherForecast[]` has `forecastDate`, `forecastWeather`, `forecastMaxtemp.value`, `forecastMintemp.value`
 In `fnd`, pick the day by `forecastDate` (`YYYYMMDD`): the first entry can be today or tomorrow.
 
 ### Transport
@@ -75,8 +80,14 @@ curl -s "https://api.data.gov.hk/v1/carpark-info-vacancy?data=info&vehicleTypes=
 # Free spaces: join to the call above on park_Id
 curl -s "https://api.data.gov.hk/v1/carpark-info-vacancy?data=vacancy&vehicleTypes=privateCar&extent=114.15,22.27,114.17,22.29"
 ```
-One call returns either info or vacancy, never both. In `privateCar[]` of the vacancy call:
-`vacancy: -1` means no data and `0` means full; `vacancy_type` `B` gives only 0/1 and `C` means closed.
+One call returns either info or vacancy, never both.
+- Info call: `name`, `displayAddress`, `latitude`, `longitude`, `opening_status` (`OPEN` / `CLOSED`).
+  Add `&lang=zh_TW` for Chinese names
+- Vacancy call, in `privateCar[]`: `vacancy` (free spaces; `0` = full, `-1` = no data), `vacancy_type`
+  (`A` = real number, `B` = only 0/1, `C` = closed), `lastupdate`
+- A car park marked `CLOSED` can still report free spaces: say it is closed, do not recommend it
+- The box is square, so check the real distance:
+  `math.hypot((lat1 - lat2) * 110767, (lon1 - lon2) * 103003)` gives metres within Hong Kong
 
 ### Hospital A&E
 ```bash
