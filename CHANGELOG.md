@@ -9,6 +9,7 @@ and versions follow the scheme in [CONTRIBUTING.md](CONTRIBUTING.md#releases).
 
 - CI lints the maintenance scripts with ruff.
 - `Makefile` with `test`, `lint`, `check` and `stations` targets.
+- OpenSSF Best Practices badge (passing level) in the README.
 
 ### Changed
 

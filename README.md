@@ -7,6 +7,7 @@
 [![Validate](https://github.com/samsonllam/hk-open-data-skills/actions/workflows/validate.yml/badge.svg)](https://github.com/samsonllam/hk-open-data-skills/actions/workflows/validate.yml)
 [![Endpoint check](https://github.com/samsonllam/hk-open-data-skills/actions/workflows/endpoint-check.yml/badge.svg)](https://github.com/samsonllam/hk-open-data-skills/actions/workflows/endpoint-check.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+[![OpenSSF Best Practices](https://www.bestpractices.dev/projects/17581/badge)](https://www.bestpractices.dev/projects/17581)
 
 Agent skills that teach an AI agent how to query Hong Kong's public open data: weather,
 buses, MTR, parking, A&E waiting times, holidays and more.
