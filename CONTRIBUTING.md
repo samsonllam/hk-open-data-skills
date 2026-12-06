@@ -34,6 +34,9 @@ python3 scripts/check_endpoints.py      # live contract check (takes a few minut
 python3 scripts/check_endpoints.py --only hk-weather --no-docs   # one skill, faster
 ```
 
+`make test` runs the offline checks and `make check` the live one. CI also lints the scripts
+with [ruff](https://docs.astral.sh/ruff/); if you have it installed, run `make lint`.
+
 `check_endpoints.py` reports three outcomes:
 
 - `PASS` — the API matches the documentation

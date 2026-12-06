@@ -18,3 +18,5 @@ jobs:
         run: python3 scripts/validate_skills.py
       - name: Compile scripts
         run: python3 -m py_compile scripts/*.py
+      - name: Lint scripts with ruff
+        run: pipx run --spec ruff==0.15.6 ruff check scripts

@@ -5,6 +5,15 @@ and versions follow the scheme in [CONTRIBUTING.md](CONTRIBUTING.md#releases).
 
 ## [Unreleased]
 
+### Added
+
+- CI lints the maintenance scripts with ruff.
+- `Makefile` with `test`, `lint`, `check` and `stations` targets.
+
+### Changed
+
+- `SECURITY.md`: vulnerability reports get a first reply within 14 days.
+
 ## [1.0.1] - 2026-12-06
 
 ### Added
