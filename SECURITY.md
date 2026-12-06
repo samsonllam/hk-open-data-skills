@@ -14,7 +14,7 @@ security concerns are:
 
 Please report these **privately** with GitHub's
 [private vulnerability reporting](https://github.com/samsonllam/hk-open-data-skills/security/advisories/new)
-rather than a public issue. The maintainer will reply as soon as they can.
+rather than a public issue. The maintainer will send a first reply within 14 days.
 
 Wrong data, dead endpoints and renamed fields are ordinary bugs: open a normal issue.
 
