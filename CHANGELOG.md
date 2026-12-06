@@ -5,6 +5,8 @@ and versions follow the scheme in [CONTRIBUTING.md](CONTRIBUTING.md#releases).
 
 ## [Unreleased]
 
+## [1.0.1] - 2026-12-06
+
 ### Added
 
 - README banner (`assets/banner.svg`).
