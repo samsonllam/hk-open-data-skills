@@ -7,12 +7,17 @@ and versions follow the scheme in [CONTRIBUTING.md](CONTRIBUTING.md#releases).
 
 ### Added
 
-- CI lints the maintenance scripts with ruff.
-- `Makefile` with `test`, `lint`, `check` and `stations` targets.
+- Claude Code plugin: the repository is now a plugin marketplace. `/plugin marketplace add samsonllam/hk-open-data-skills`,
+  then `/plugin install hk-open-data@hk-open-data-skills`, installs every skill. `validate_skills.py` keeps the manifests
+  in `.claude-plugin/` in step with the skill folders and fails if anything but skills would ship in the plugin.
+- CI lints the maintenance scripts with ruff and checks the plugin manifests with `claude plugin validate`.
+- `Makefile` with `test`, `lint`, `plugin`, `check` and `stations` targets.
 - OpenSSF Best Practices badge (passing level) in the README.
 
 ### Changed
 
+- `npx skills add` now lists the skills under an "Hk Open Data" group, taken from the plugin manifest, and its
+  interactive picker shows that group instead of a search box. Skill names and installed files are unchanged.
 - `SECURITY.md`: vulnerability reports get a first reply within 14 days.
 
 ### Fixed

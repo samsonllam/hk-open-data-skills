@@ -1,4 +1,4 @@
-.PHONY: test lint check stations
+.PHONY: test lint plugin check stations
 
 # Offline checks. Needs Python 3.9+; `lint` also needs ruff (https://docs.astral.sh/ruff/).
 test:
@@ -7,6 +7,11 @@ test:
 
 lint:
 	ruff check scripts
+
+# Official check of the plugin manifests. Needs Claude Code (https://code.claude.com/docs).
+# The "no version" warning is expected.
+plugin:
+	claude plugin validate .
 
 # Live contract check against the Hong Kong APIs (takes a few minutes).
 check:

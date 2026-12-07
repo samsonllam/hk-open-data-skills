@@ -1,0 +1,15 @@
+{
+  "name": "hk-open-data-skills",
+  "owner": {
+    "name": "Samson Lam",
+    "url": "https://github.com/samsonllam"
+  },
+  "description": "Agent skills for Hong Kong's public open data, straight from official sources.",
+  "plugins": [
+    {
+      "name": "hk-open-data",
+      "source": "./",
+      "category": "data"
+    }
+  ]
+}

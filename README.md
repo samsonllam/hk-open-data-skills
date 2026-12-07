@@ -49,11 +49,45 @@ Once a skill is installed, just ask in plain language (English or 中文):
 | 🏊 `hk-facilities` | Sports centres, pools, beaches, courts, pitches, BBQ sites | LCSD |
 | 🇭🇰 `hk-open-data` | All-in-one quick reference to everything above | — |
 
-Install only what you need, or `hk-open-data` for a compact overview of all sources.
+The Claude Code plugin installs all of them. With the `skills` CLI or by hand, install only
+what you need, or the `hk-open-data` skill for a compact overview of all sources.
 
 ## Install
 
-With the [`skills`](https://www.npmjs.com/package/skills) CLI:
+### Claude Code plugin
+
+This repository is also a Claude Code plugin marketplace. One plugin, `hk-open-data`,
+carries every skill. In a Claude Code terminal session (needs `git`):
+
+```
+/plugin marketplace add samsonllam/hk-open-data-skills
+/plugin install hk-open-data@hk-open-data-skills
+```
+
+Or from a shell:
+
+```bash
+claude plugin marketplace add samsonllam/hk-open-data-skills
+claude plugin install hk-open-data@hk-open-data-skills
+```
+
+Restart Claude Code, or run `/reload-plugins` in a session that is already open, to load
+the skills. Plugin skills are namespaced, for example `hk-open-data:hk-weather`.
+
+The plugin has no pinned version, so an update brings the latest commit of this
+repository, corrections included:
+
+```bash
+claude plugin update hk-open-data@hk-open-data-skills
+```
+
+Claude Code does not auto-update third-party marketplaces unless you turn it on under
+`/plugin` > Marketplaces. Use either the plugin or the standalone skills below, not both,
+or every skill is listed twice.
+
+### `skills` CLI
+
+With the [`skills`](https://www.npmjs.com/package/skills) CLI, for Claude Code and other agents:
 
 ```bash
 # Choose interactively from all skills
@@ -66,13 +100,18 @@ npx skills add samsonllam/hk-open-data-skills --skill hk-weather
 npx skills add samsonllam/hk-open-data-skills --list
 ```
 
-Or by hand: copy any skill folder into your agent's skills directory, for example
+### By hand
+
+Copy any skill folder into your agent's skills directory, for example
 `~/.claude/skills/hk-weather/` for Claude Code.
 
 ```bash
 git clone https://github.com/samsonllam/hk-open-data-skills.git
 cp -r hk-open-data-skills/hk-weather ~/.claude/skills/
 ```
+
+Keep the clone itself outside `~/.claude/skills/`. Claude Code loads a whole clone found
+there as the `hk-open-data` plugin, with every skill.
 
 ## How it works
 
@@ -95,7 +134,7 @@ Public APIs change without notice, so the documentation is tested against the li
 
 | Script | What it does |
 |--------|--------------|
-| `scripts/validate_skills.py` | Offline lint: frontmatter, links, README listing |
+| `scripts/validate_skills.py` | Offline lint: frontmatter, links, README listing, plugin manifests |
 | `scripts/check_endpoints.py` | Calls every documented endpoint and checks the response shape; also fetches every URL in the docs |
 | `scripts/gen_stations.py` | Regenerates the MTR and Light Rail station tables from MTR's official CSV files |
 

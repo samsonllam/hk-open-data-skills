@@ -9,6 +9,8 @@ security concerns are:
 - a skill that points an agent at a URL not controlled by the stated data provider
 - instructions in a skill that could make an agent run unsafe commands or leak data
 - a script or workflow in this repo that could be abused (for example through a pull request)
+- a hook, command, MCP server or executable added to the Claude Code plugin, which is meant
+  to carry skills only
 
 ## Reporting
 

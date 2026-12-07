@@ -36,6 +36,8 @@ python3 scripts/check_endpoints.py --only hk-weather --no-docs   # one skill, fa
 
 `make test` runs the offline checks and `make check` the live one. CI also lints the scripts
 with [ruff](https://docs.astral.sh/ruff/); if you have it installed, run `make lint`.
+CI also runs `claude plugin validate .` on the plugin manifests; with Claude Code installed,
+`make plugin` does the same. Its "no version" warning is expected.
 
 `check_endpoints.py` reports three outcomes:
 
@@ -48,6 +50,12 @@ To try a skill locally with Claude Code, link it into your skills directory:
 
 ```bash
 ln -s "$PWD/hk-weather" ~/.claude/skills/hk-weather
+```
+
+Or load the whole repo as a plugin for one session, without installing anything:
+
+```bash
+claude --plugin-dir .
 ```
 
 ## Fixing a skill
@@ -91,7 +99,8 @@ the concrete things users ask about. Then, in the body:
 - a link to the provider's specification where one exists
 
 Keep `SKILL.md` under 500 lines and move long lookup tables into `references/`.
-Add the skill to the table in `README.md` and to `hk-open-data/SKILL.md`.
+Add the skill to the table in `README.md`, to `hk-open-data/SKILL.md` and to the `skills`
+list in `.claude-plugin/plugin.json`.
 
 ## Style
 
@@ -109,6 +118,16 @@ Maintainers tag releases as `vMAJOR.MINOR.PATCH`:
 - **patch** — corrections to existing skills
 - **minor** — new skills, new endpoints or new documented fields
 - **major** — a skill is renamed or removed
+
+The Claude Code plugin (`.claude-plugin/`) deliberately has no `version`. Claude Code then
+uses the commit as the version, so plugin users get every correction on their next update
+instead of waiting for a tag. Do not add one. The other side of this: every commit on
+`main` reaches plugin users as an update, including one that only touches docs or CI.
+
+The repo root is the plugin root. Claude Code loads `skills/`, `commands/`, `agents/`,
+`hooks/`, `bin/`, `.mcp.json` and similar default locations from a plugin without being
+told to, so a file there would be installed for every plugin user. The plugin ships skills
+only, and `validate_skills.py` fails if one of these paths appears.
 
 ## Licence of contributions
 
