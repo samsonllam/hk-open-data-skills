@@ -119,7 +119,8 @@ def metres_between(lat1, lon1, lat2, lon2):
 - `vacancyDIS` — free spaces for disabled persons (only present for some car parks)
 - `vacancyUNL` — free unloading spaces (only present for some car parks)
 - `category` — `HOURLY`, `DAILY` or `MONTHLY`
-- `lastupdate` — when the operator last reported (`YYYY-MM-DD HH:MM:SS`, Hong Kong time)
+- `lastupdate` — when the operator last reported (`YYYY-MM-DD HH:MM:SS`, Hong Kong time).
+  A few entries have no `lastupdate` at all (seen with `vacancy: -1`), so read it with a default
 
 ## Workflow
 
@@ -134,7 +135,7 @@ def metres_between(lat1, lon1, lat2, lon2):
 
 ## Tips
 
-- Check `lastupdate`: call out data that is more than about an hour old
+- Check `lastupdate`: call out data that is more than about an hour old, or that has no `lastupdate`
 - `vacancy: 0` means FULL — highlight this to users
 - Show EV charger availability when the user asks about EVs
 - Use 🅿️ and colour-code type `A` results: green (>10), yellow (1–10), red (0 / full)

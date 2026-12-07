@@ -15,6 +15,11 @@ and versions follow the scheme in [CONTRIBUTING.md](CONTRIBUTING.md#releases).
 
 - `SECURITY.md`: vulnerability reports get a first reply within 14 days.
 
+### Fixed
+
+- **hk-transport**: during normal service, a Light Rail platform with no train due is listed with only its `platform_id`. Documented, and the live check no longer fails on it.
+- **hk-parking**: a few vacancy entries have no `lastupdate`. Documented, and the live check now fails only when more than 5% of entries lack it.
+
 ## [1.0.1] - 2026-12-06
 
 ### Added

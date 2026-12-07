@@ -273,10 +273,15 @@ def _():
     need(d["status"] in (1, 2), f"undocumented status {d['status']!r} for a valid stop")
     for plat in d["platform_list"]:
         has_keys(plat, ["platform_id"], "platform")
-        if d["status"] == 1:  # status 2 (overnight, no train information) lists bare platform IDs
-            need("route_list" in plat or "end_service_status" in plat, f"platform has neither route_list nor end_service_status: {sorted(plat)}")
         for train in plat.get("route_list", []):
             has_keys(train, ["route_no", "dest_en", "dest_ch", "time_en", "time_ch", "train_length"], "route_list[]")
+    # A platform with no train due is listed bare, even under status 1 (stop 1 has one most of the day).
+    # Status 2 (overnight, no train information) lists every platform bare.
+    if d["status"] == 1:
+        need(
+            any("route_list" in p or "end_service_status" in p for p in d["platform_list"]),
+            "status 1 but no platform has route_list or end_service_status",
+        )
     need(fetch_json(MTR + "lrt/getSchedule?station_id=999").get("status") == 0, "unknown stop ID 999 was not rejected")
 
 
@@ -326,13 +331,15 @@ def _():
         has_keys(park, ["park_Id", "name", "displayAddress", "district", "latitude", "longitude", "opening_status"], "info[]")
         need(park["opening_status"] in ("OPEN", "CLOSED"), f"undocumented opening_status {park['opening_status']!r}")
     vac = fetch_json(PARK + "data=vacancy&vehicleTypes=privateCar")["results"]
-    types = set()
-    for park in vac:
-        for v in park.get("privateCar", []):
-            has_keys(v, ["vacancy_type", "vacancy", "lastupdate"], "privateCar[]")
-            types.add(v["vacancy_type"])
+    entries = [v for park in vac for v in park.get("privateCar", [])]
+    need(entries, "no privateCar vacancy entries at all")
+    for v in entries:
+        has_keys(v, ["vacancy_type", "vacancy"], "privateCar[]")
+    # A few operators send entries without lastupdate (documented). Drift is when most stop sending it.
+    no_time = [v for v in entries if "lastupdate" not in v]
+    need(len(no_time) <= len(entries) * 0.05, f"{len(no_time)} of {len(entries)} privateCar[] entries have no lastupdate")
+    types = {v["vacancy_type"] for v in entries}
     need(types <= {"A", "B", "C"}, f"undocumented vacancy_type values: {sorted(types - {'A', 'B', 'C'})}")
-    need(types, "no privateCar vacancy entries at all")
     ids = {p["park_Id"] for p in info}
     need(sum(p["park_Id"] in ids for p in vac) > len(vac) * 0.9, "vacancy and info results no longer share park_Id values")
     # The skill tells agents to make two calls because one call never returns both.

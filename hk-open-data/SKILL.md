@@ -84,7 +84,7 @@ One call returns either info or vacancy, never both.
 - Info call: `name`, `displayAddress`, `latitude`, `longitude`, `opening_status` (`OPEN` / `CLOSED`).
   Add `&lang=zh_TW` for Chinese names
 - Vacancy call, in `privateCar[]`: `vacancy` (free spaces; `0` = full, `-1` = no data), `vacancy_type`
-  (`A` = real number, `B` = only 0/1, `C` = closed), `lastupdate`
+  (`A` = real number, `B` = only 0/1, `C` = closed), `lastupdate` (missing on a few entries)
 - A car park marked `CLOSED` can still report free spaces: say it is closed, do not recommend it
 - The box is square, so check the real distance:
   `math.hypot((lat1 - lat2) * 110767, (lon1 - lon2) * 103003)` gives metres within Hong Kong

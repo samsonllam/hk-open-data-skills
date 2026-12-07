@@ -222,8 +222,10 @@ curl -s "https://rt.data.gov.hk/v1/transport/mtr/lrt/getSchedule?station_id={STA
 Response: `{ status, system_time, platform_list: [{ platform_id, route_list: [{ route_no, dest_en, dest_ch, time_en, time_ch, train_length, arrival_departure, stop }], end_service_status }] }`
 - `time_en` — text such as `"5 mins"`, `"Arriving"`, `"Departing"` or `"-"`
 - `train_length` — number of cars (1 or 2)
-- A platform whose service has ended has `end_service_status: 1` and **no `route_list` key**,
-  so read it with a default (e.g. `platform.get("route_list", [])`)
+- A platform whose service has ended has `end_service_status: 1` and **no `route_list` key**
+- A platform with no train due can be listed with **only its `platform_id`**, even when `status` is `1`
+  (common at large stops such as 1 and 100). Say no train is listed for that platform
+- Because of both cases, read `route_list` with a default (e.g. `platform.get("route_list", [])`)
 - `status` — `1` normal; `0` unknown stop ID; `2` no train information. `2` is what the API
   returns overnight after the last train: every platform is listed with only its `platform_id`
 
