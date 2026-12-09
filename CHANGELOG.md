@@ -5,6 +5,8 @@ and versions follow the scheme in [CONTRIBUTING.md](CONTRIBUTING.md#releases).
 
 ## [Unreleased]
 
+## [1.2.0] - 2026-12-09
+
 ### Added
 
 - **hk-ferry** (new skill): Transport Department timetables and fare tables for the licensed ferry routes, live ETA
