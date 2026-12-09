@@ -1,12 +1,17 @@
 ---
 name: hk-geodata
-description: Search and look up Hong Kong geographic locations, addresses, landmarks, and places using the government Location Search API. Use when the user asks about locations in Hong Kong, needs to find an address, wants to know which district a place is in, or needs coordinates for any HK location. Also useful for resolving place names to coordinates for other HK data skills.
+description: Search and look up Hong Kong geographic locations, addresses, landmarks, and places using the government Location Search API and the Address Lookup Service (ALS). Use when the user asks about locations in Hong Kong, needs to find or validate a street address or building, wants to know which district a place or address is in, or needs latitude and longitude for any HK location. Also useful for resolving place names and addresses to coordinates for other HK data skills.
 license: MIT
 ---
 
 # HK GeoData Skill
 
-Search Hong Kong locations using the government Location Search API (the search behind GeoInfo Map). No API key needed.
+Find places and addresses in Hong Kong. No API key needed.
+
+| You have | Use | Returns |
+|----------|-----|---------|
+| A place, landmark, station or facility name | Location Search API (below) | HK 1980 Grid coordinates, convert them |
+| A street address, building or estate name | [Address Lookup Service](#address-lookup-service-als) | Latitude and longitude directly, district, structured address |
 
 ## API Endpoint
 
@@ -93,9 +98,114 @@ def metres_between(lat1, lon1, lat2, lon2):
 
 A bounding box of ±0.005° latitude and ±0.005° longitude is roughly 500 m each way.
 
+## Address Lookup Service (ALS)
+
+The Digital Policy Office's address lookup returns the building that matches a street address,
+with its district and **WGS84 latitude and longitude in the same response**. No grid conversion.
+
+```bash
+# English address
+curl -s -G -H "Accept: application/json" "https://www.als.gov.hk/lookup" --data-urlencode "q=1 Tim Mei Avenue Admiralty" --data-urlencode "n=3"
+# Chinese address
+curl -s -G -H "Accept: application/json" "https://www.als.gov.hk/lookup" --data-urlencode "q=荃灣大河道100號" --data-urlencode "n=3"
+```
+
+**The `Accept: application/json` header is required for JSON.** Without it the answer is XML.
+
+| Parameter | Meaning |
+|-----------|---------|
+| `q` | The address, building or estate name. Required, URL-encoded, at most 255 characters |
+| `n` | Maximum number of results, 1 to 200. The default is 200, so always set it |
+| `t` | Score tolerance, 0 to 80, default 35: only results within `t` points of the best score are returned |
+| `b` | `1` turns off matching on similar spelling or pronunciation. Default `0` |
+
+Optional headers: `Accept-Language: en` or `zh-Hant` returns only that language's address part.
+`Accept-Encoding: gzip` is supported.
+
+### Response Format
+
+```json
+{
+  "RequestAddress": { "AddressLine": ["1 Tim Mei Avenue Admiralty"] },
+  "SuggestedAddress": [
+    {
+      "Address": {
+        "PremisesAddress": {
+          "EngPremisesAddress": {
+            "BuildingName": "CITIC TOWER",
+            "EngStreet": { "StreetName": "TIM MEI AVENUE", "BuildingNoFrom": "1" },
+            "EngDistrict": { "DcDistrict": "CENTRAL & WESTERN DISTRICT" },
+            "Region": "HK"
+          },
+          "ChiPremisesAddress": {
+            "Region": "香港",
+            "ChiDistrict": { "DcDistrict": "中西區" },
+            "ChiStreet": { "StreetName": "添美道", "BuildingNoFrom": "1" },
+            "BuildingName": "中信大廈"
+          },
+          "GeoAddress": "3526315752T20050430",
+          "GeospatialInformation": { "Northing": "815752", "Easting": "835263", "Latitude": "22.28064", "Longitude": "114.16712" }
+        }
+      },
+      "ValidationInformation": { "Score": 85.92 }
+    }
+  ]
+}
+```
+
+- `SuggestedAddress[]` — candidates, best match first
+- `ValidationInformation.Score` — match score, for ordering and reference only. A low top
+  score (around 50) means nothing really matched
+- `EngPremisesAddress` / `ChiPremisesAddress` — the structured address. Parts appear **only when
+  they apply**, so read every one with a default:
+  - `BuildingName`
+  - `EngEstate.EstateName` / `ChiEstate.EstateName`, with an optional `EngPhase.PhaseName` inside
+  - `EngBlock` / `ChiBlock` — `BlockDescriptor` and `BlockNo`. In English,
+    `BlockDescriptorPrecedenceIndicator` `Y` means "BLOCK 1" order, `N` means "NORTH BLOCK" order
+  - `EngStreet` / `ChiStreet` — `StreetName`, `BuildingNoFrom`, optional `BuildingNoTo` and `LocationName`
+  - `EngVillage` / `ChiVillage` — `VillageName`, `BuildingNoFrom`, for village addresses
+  - `EngDistrict.DcDistrict` / `ChiDistrict.DcDistrict` — District Council district, e.g. `TSUEN WAN DISTRICT` / `荃灣區`
+  - `Region` — `HK`, `KLN` or `NT` (`香港`, `九龍`, `新界`)
+- `GeospatialInformation` — `Latitude` and `Longitude` (WGS84) and `Northing` and `Easting`
+  (HK 1980 Grid). **All four are strings**: convert with `float()`
+- `GeoAddress` — a 19-character identifier of the building. Look one up again with
+  `https://www.als.gov.hk/galookup?ga={GEOADDRESS}`
+
+### Edge Cases
+
+- **No match**: the response has `RequestAddress` only and **no `SuggestedAddress` key**. Use `.get("SuggestedAddress", [])`
+- **It matches addresses, not places.** A station or landmark name can return unrelated
+  buildings with a low score (`Tsuen Wan West Station` returns a substation in Sai Ying Pun).
+  Use the Location Search API for stations, parks, facilities and other place names
+- An estate query can return the estate itself and a separate entry for each block, all at the same street number
+- English values are in capitals
+- HTTP 429 means too many requests in a short time: slow down and retry
+
+```python
+import json, urllib.parse, urllib.request
+
+def als(query, n=3):
+    req = urllib.request.Request("https://www.als.gov.hk/lookup?" + urllib.parse.urlencode({"q": query, "n": n}),
+                                 headers={"Accept": "application/json"})
+    out = []
+    for s in json.loads(urllib.request.urlopen(req).read()).get("SuggestedAddress", []):
+        a = s["Address"]["PremisesAddress"]
+        eng, geo = a.get("EngPremisesAddress", {}), a["GeospatialInformation"]
+        out.append({
+            "building": eng.get("BuildingName") or eng.get("EngEstate", {}).get("EstateName", ""),
+            "district": eng.get("EngDistrict", {}).get("DcDistrict", ""),
+            "lat": float(geo["Latitude"]), "lon": float(geo["Longitude"]),
+            "score": s["ValidationInformation"]["Score"],
+        })
+    return out
+```
+
+Specification: [Data Dictionary for Address Lookup Service](https://www.als.gov.hk/docs/Data_Dictionary_for_ALS_EN.pdf).
+
 ## Usage Tips
 
-- Search works with English and Chinese place names
+- Both services work with English and Chinese input
+- For a street address or building, use ALS: it gives latitude and longitude directly. For a place name, use Location Search
 - Use district info to disambiguate similar names
 - Combine with other HK skills: find the location, convert to WGS84, then look for nearby parking or facilities
 
