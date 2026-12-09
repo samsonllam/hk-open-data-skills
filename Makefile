@@ -1,4 +1,4 @@
-.PHONY: test lint plugin check stations
+.PHONY: test lint plugin check stations tables
 
 # Offline checks. Needs Python 3.9+; `lint` also needs ruff (https://docs.astral.sh/ruff/).
 test:
@@ -20,3 +20,10 @@ check:
 # Regenerate the MTR and Light Rail station tables.
 stations:
 	python3 scripts/gen_stations.py
+
+# Regenerate the other reference tables (the CSDI one takes about 4 minutes).
+tables:
+	python3 scripts/gen_journey_time.py
+	python3 scripts/gen_ferry_routes.py
+	python3 scripts/gen_weather_stations.py
+	python3 scripts/gen_csdi_layers.py

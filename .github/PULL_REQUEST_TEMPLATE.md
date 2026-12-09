@@ -11,5 +11,5 @@
 - [ ] `python3 scripts/validate_skills.py` passes
 - [ ] `python3 scripts/check_endpoints.py` passes (or the failures are unrelated and explained above)
 - [ ] New endpoints or fields have a matching check in `scripts/check_endpoints.py`
-- [ ] Station tables were regenerated with `scripts/gen_stations.py`, not edited by hand
+- [ ] Generated reference tables were regenerated with their `scripts/gen_*.py` script, not edited by hand
 - [ ] `CHANGELOG.md` updated

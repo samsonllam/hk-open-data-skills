@@ -16,8 +16,9 @@ useful while its documentation matches reality.
 2. **No API keys.** Skills only use endpoints that work without registration.
 3. **Official sources only.** Government departments, public bodies and the transport
    operators' own feeds. No scraping of pages that are not offered as data.
-4. **Generated files stay generated.** `hk-transport/references/*.md` are written by
-   `scripts/gen_stations.py`. Change the script, not the output.
+4. **Generated files stay generated.** A reference table that says "generated" at the top is
+   written by one of the `scripts/gen_*.py` scripts (`hk-transport/references/*.md` by
+   `scripts/gen_stations.py`, for example). Change the script, not the output.
 5. **Every documented call gets a check.** If you add an endpoint or rely on a new field,
    add a matching assertion to `scripts/check_endpoints.py` so CI notices when it changes.
 
@@ -34,7 +35,8 @@ python3 scripts/check_endpoints.py      # live contract check (takes a few minut
 python3 scripts/check_endpoints.py --only hk-weather --no-docs   # one skill, faster
 ```
 
-`make test` runs the offline checks and `make check` the live one. CI also lints the scripts
+`make test` runs the offline checks and `make check` the live one. `make stations` and
+`make tables` regenerate the reference tables. CI also lints the scripts
 with [ruff](https://docs.astral.sh/ruff/); if you have it installed, run `make lint`.
 CI also runs `claude plugin validate .` on the plugin manifests; with Claude Code installed,
 `make plugin` does the same. Its "no version" warning is expected.
