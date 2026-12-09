@@ -5,6 +5,8 @@ and versions follow the scheme in [CONTRIBUTING.md](CONTRIBUTING.md#releases).
 
 ## [Unreleased]
 
+## [1.1.0] - 2026-12-09
+
 ### Added
 
 - **hk-border** (new skill): how busy immigration clearance is at each land boundary control point, for
@@ -39,6 +41,9 @@ and versions follow the scheme in [CONTRIBUTING.md](CONTRIBUTING.md#releases).
 - `npx skills add` now lists the skills under an "Hk Open Data" group, taken from the plugin manifest, and its
   interactive picker shows that group instead of a search box. Skill names and installed files are unchanged.
 - `SECURITY.md`: vulnerability reports get a first reply within 14 days.
+- README: attribution also names DATA.GOV.HK, and the terms section says that some providers' own notices
+  are narrower than the DATA.GOV.HK terms. RTHK's notice limits use to non-commercial and asks for written
+  permission to link; `hk-news` says so too.
 
 ### Fixed
 
