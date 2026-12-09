@@ -17,7 +17,9 @@ Exit code is 1 when anything FAILs (or SKIPs with --strict). Standard library on
 from __future__ import annotations
 
 import argparse
+import csv
 import datetime as dt
+import io
 import json
 import re
 import socket
@@ -42,12 +44,12 @@ class Broken(Exception):
     """The endpoint is gone or does not match the documented contract."""
 
 
-def fetch(url: str, retries: int = 2) -> bytes:
+def fetch(url: str, retries: int = 2, headers: dict[str, str] | None = None) -> bytes:
     last: Exception | None = None
     for attempt in range(retries + 1):
         if attempt:
             time.sleep(3 * attempt)  # back off: several of these APIs rate-limit bursts
-        req = urllib.request.Request(url, headers={"User-Agent": UA, "Accept": "*/*"})
+        req = urllib.request.Request(url, headers={"User-Agent": UA, "Accept": "*/*", **(headers or {})})
         try:
             with urllib.request.urlopen(req, timeout=TIMEOUT) as resp:
                 return resp.read()
@@ -81,12 +83,45 @@ def host_is_gone(url: str) -> bool:
         return True
 
 
-def fetch_json(url: str):
-    body = fetch(url)
+def fetch_json(url: str, headers: dict[str, str] | None = None):
+    body = fetch(url, headers=headers)
     try:
         return json.loads(body.decode("utf-8-sig"))
     except ValueError as e:
         raise Broken(f"not JSON: {body[:80]!r}") from e
+
+
+def fetch_text(url: str) -> str:
+    """Body as text, without a byte order mark. For the XML, RSS and CSV sources."""
+    return fetch(url).decode("utf-8-sig", "replace")
+
+
+def fetch_csv(url: str) -> list[dict[str, str]]:
+    return list(csv.DictReader(io.StringIO(fetch_text(url))))
+
+
+def rejected(url: str) -> bool:
+    """True when the API answers HTTP 400 to a request the docs say is invalid."""
+    try:
+        fetch(url, retries=0)
+    except Broken as e:
+        return str(e) == "HTTP 400"
+    return False
+
+
+def xml_items(body: str, tag: str) -> list[str]:
+    """Inner text of each <tag> element. Plain text matching on purpose: no XML parser is run on remote content."""
+    return re.findall(rf"<{tag}>(.*?)</{tag}>", body, flags=re.S)
+
+
+def xml_value(chunk: str, tag: str) -> str | None:
+    """Text of the first <tag> in chunk, '' for an empty <tag/>, None when the tag is absent."""
+    m = re.search(rf"<{re.escape(tag)}>(.*?)</{re.escape(tag)}>", chunk, flags=re.S)
+    if m:
+        value = m.group(1).strip()
+        cdata = re.fullmatch(r"<!\[CDATA\[(.*)\]\]>", value, flags=re.S)
+        return cdata.group(1) if cdata else value
+    return "" if re.search(rf"<{re.escape(tag)}\s*/>", chunk) else None
 
 
 def need(cond, msg: str) -> None:
@@ -118,6 +153,8 @@ def check(skill: str, name: str):
 # --------------------------------------------------------------------------- weather
 HKO = "https://data.weather.gov.hk/weatherAPI/opendata/"
 YEAR = dt.date.today().year
+# Hong Kong has no daylight saving time, so a fixed offset is enough.
+HK_TODAY = dt.datetime.now(dt.timezone(dt.timedelta(hours=8))).date()
 
 
 @check("hk-weather", "rhrread current conditions")
@@ -319,6 +356,55 @@ def _():
         has_keys(eta["estimatedArrivals"][0], ["estimatedArrivalTime", "departed", "noGPS", "generateTime"], "estimatedArrivals[0]")
 
 
+MTR_DATA = "https://opendata.mtr.com.hk/data/"
+
+
+@check("hk-transport", "MTR fare files")
+def _():
+    fares = fetch_csv(MTR_DATA + "mtr_lines_fares.csv")
+    columns = ["SRC_STATION_NAME", "SRC_STATION_ID", "DEST_STATION_NAME", "DEST_STATION_ID", "OCT_ADT_FARE", "OCT_STD_FARE",
+               "OCT_JOYYOU_SIXTY_FARE", "SINGLE_ADT_FARE", "OCT_CON_CHILD_FARE", "OCT_CON_ELDERLY_FARE", "OCT_CON_PWD_FARE",
+               "SINGLE_CON_CHILD_FARE", "SINGLE_CON_ELDERLY_FARE"]
+    need(list(first(fares, "mtr_lines_fares")) == columns, f"mtr_lines_fares.csv columns changed: {list(fares[0])}")
+    names = {r["SRC_STATION_NAME"] for r in fares}
+    need(len(fares) == len(names) ** 2, f"{len(fares)} rows for {len(names)} stations: no longer one row per pair")
+    need("Airport" not in names, "mtr_lines_fares.csv now includes Airport Express stations; update hk-transport")
+    need({"Lo Wu", "Lok Ma Chau"} <= names, "boundary stations are missing from mtr_lines_fares.csv")
+    pair = [r for r in fares if r["SRC_STATION_NAME"] == "Tsuen Wan" and r["DEST_STATION_NAME"] == "Central"]
+    need(len(pair) == 1 and 5 < float(pair[0]["OCT_ADT_FARE"]) < 40, f"Tsuen Wan to Central: {pair}")
+    need(float(pair[0]["OCT_ADT_FARE"]) <= float(pair[0]["SINGLE_ADT_FARE"]), "Octopus fare is above the single journey fare")
+    same = [r for r in fares if r["SRC_STATION_NAME"] == "Central" and r["DEST_STATION_NAME"] == "Hong Kong"]
+    need(same and float(same[0]["OCT_ADT_FARE"]) == 0, "Central to Hong Kong is no longer a zero fare")
+    # The skill tells agents to translate station names with the generated station table.
+    table = (ROOT / "hk-transport" / "references" / "mtr-stations.md").read_text(encoding="utf-8")
+    listed = set(re.findall(r"^\| `[A-Z]{3}` \| ([^|]+?) \|", table, flags=re.M))
+    # Racecourse is in the fare file but has no next-train station code.
+    missing = sorted(names - listed - {"Racecourse"})
+    need(not missing, f"fare file station names not in references/mtr-stations.md: {missing}")
+    raw = fetch_text(MTR_DATA + "mtr_lines_fares.csv")
+    need('\n"Tsuen Wan",' in raw, "station names are no longer quoted; the grep example in hk-transport will not match")
+
+    ael = fetch_csv(MTR_DATA + "airport_express_fares.csv")
+    need(list(first(ael, "airport_express_fares")) == ["ST_FROM", "ST_FROM_ID", "ST_TO", "ST_TO_ID", "OCT_ADT_FARE", "OCT_CHD_FARE",
+                                                        "SINGLE_ADT_FARE", "SINGLE_CHD_FARE"], f"airport_express_fares.csv columns changed: {list(ael[0])}")
+    need({r["ST_FROM"] for r in ael} == {"HongKong", "Kowloon", "Tsing Yi", "Airport", "AsiaWorld-Expo"},
+         f"Airport Express station names changed: {sorted({r['ST_FROM'] for r in ael})}")
+
+    lrt = fetch_csv(MTR_DATA + "light_rail_fares.csv")
+    need(list(first(lrt, "light_rail_fares")) == ["from_station_id", "to_station_id", "fare_octo_adult", "fare_octo_child", "fare_octo_elderly",
+                                                   "fare_octo_pwd", "fare_octo_student", "fare_octo_joyyou_sixty", "fare_single_adult",
+                                                   "fare_single_child", "fare_single_elderly"], f"light_rail_fares.csv columns changed: {list(lrt[0])}")
+    stops = (ROOT / "hk-transport" / "references" / "lrt-stations.md").read_text(encoding="utf-8")
+    stop_ids = set(re.findall(r"^\| (\d+) \|", stops, flags=re.M))
+    unknown = sorted({r["from_station_id"] for r in lrt} - stop_ids)
+    need(not unknown, f"Light Rail fare stop IDs not in references/lrt-stations.md: {unknown}")
+
+    bus = fetch_csv(MTR_DATA + "mtr_bus_fares.csv")
+    has_keys(first(bus, "mtr_bus_fares"), ["ROUTE_ID", "FARE_OCTO_ADULT", "FARE_OCTO_CHILD", "FARE_OCTO_ELDERLY", "FARE_OCTO_JOYU",
+                                           "FARE_OCTO_PWD", "FARE_OCTO_STUDENT", "FARE_SINGLE_ADULT", "FARE_SINGLE_CHILD",
+                                           "FARE_SINGLE_ELDERLY", "REFERENCE_ID"], "mtr_bus_fares.csv")
+
+
 # --------------------------------------------------------------------------- parking
 PARK = "https://api.data.gov.hk/v1/carpark-info-vacancy?"
 
@@ -387,6 +473,37 @@ def _():
     has_keys(back, ["hkN", "hkE"], "reverse transform")
 
 
+@check("hk-geodata", "Address Lookup Service")
+def _():
+    base = "https://www.als.gov.hk/lookup?"
+    as_json = {"Accept": "application/json"}
+    for query in ("1 Tim Mei Avenue Admiralty", "荃灣大河道100號"):
+        d = fetch_json(base + urllib.parse.urlencode({"q": query, "n": 3}), headers=as_json)
+        has_keys(d, ["RequestAddress", "SuggestedAddress"], query)
+        need(len(d["SuggestedAddress"]) <= 3, f"{query}: n=3 returned {len(d['SuggestedAddress'])} results")
+        top = first(d["SuggestedAddress"], "SuggestedAddress")
+        has_keys(top, ["Address", "ValidationInformation"], "SuggestedAddress[0]")
+        need(isinstance(top["ValidationInformation"].get("Score"), (int, float)), "Score is not a number")
+        premises = top["Address"]["PremisesAddress"]
+        has_keys(premises, ["EngPremisesAddress", "ChiPremisesAddress", "GeoAddress", "GeospatialInformation"], "PremisesAddress")
+        has_keys(premises["EngPremisesAddress"], ["EngStreet", "EngDistrict", "Region"], "EngPremisesAddress")
+        has_keys(premises["ChiPremisesAddress"], ["ChiStreet", "ChiDistrict", "Region"], "ChiPremisesAddress")
+        geo = premises["GeospatialInformation"]
+        has_keys(geo, ["Latitude", "Longitude", "Northing", "Easting"], "GeospatialInformation")
+        need(all(isinstance(geo[k], str) for k in geo), "coordinates are no longer strings; update hk-geodata")
+        need(22.1 < float(geo["Latitude"]) < 22.6 and 113.8 < float(geo["Longitude"]) < 114.5, f"{query}: coordinates outside Hong Kong")
+    citic = fetch_json(base + urllib.parse.urlencode({"q": "1 Tim Mei Avenue Admiralty", "n": 1}), headers=as_json)
+    eng = citic["SuggestedAddress"][0]["Address"]["PremisesAddress"]["EngPremisesAddress"]
+    need(eng["EngStreet"].get("StreetName") == "TIM MEI AVENUE", f"1 Tim Mei Avenue resolved to {eng}")
+    need(eng["EngDistrict"].get("DcDistrict") == "CENTRAL & WESTERN DISTRICT", f"unexpected district {eng['EngDistrict']}")
+    # The skill says: no Accept header gives XML, and no match gives no SuggestedAddress key.
+    need(fetch_text(base + "q=1+Tim+Mei+Avenue&n=1").lstrip().startswith("<?xml"), "the default response is no longer XML; update hk-geodata")
+    none = fetch_json(base + "q=zzzzqqqq+xxyy&n=3", headers=as_json)
+    need("RequestAddress" in none and "SuggestedAddress" not in none, f"a query with no match returned {sorted(none)}")
+    ga = fetch_json("https://www.als.gov.hk/galookup?ga=3526315752T20050430", headers=as_json)
+    need(first(ga.get("SuggestedAddress"), "galookup")["Address"]["PremisesAddress"]["GeoAddress"] == "3526315752T20050430", "galookup returned another address")
+
+
 # --------------------------------------------------------------------------- hospital
 @check("hk-hospital", "A&E waiting times")
 def _():
@@ -402,6 +519,28 @@ def _():
     need(not missing, f"hospitals returned by the API but not listed in the skill: {missing}")
 
 
+@check("hk-hospital", "hospital list with coordinates")
+def _():
+    fac = fetch_json("https://www.ha.org.hk/opendata/facility-hosp.json")
+    need(isinstance(fac, list) and len(fac) > 30, "facility-hosp.json is not a list of hospitals")
+    for h in fac:
+        has_keys(h, ["cluster_eng", "institution_eng", "with_AE_service_eng", "address_eng", "cluster_tc", "institution_tc",
+                     "with_AE_service_tc", "address_tc", "institution_sc", "latitude", "longitude"], h.get("institution_eng", "?"))
+        need(h["with_AE_service_eng"] in ("Yes", "No"), f"undocumented with_AE_service_eng {h['with_AE_service_eng']!r}")
+        need(isinstance(h["latitude"], float) and isinstance(h["longitude"], float), f"{h['institution_eng']}: coordinates are not numbers")
+        need(22.1 < h["latitude"] < 22.6 and 113.8 < h["longitude"] < 114.5, f"{h['institution_eng']}: coordinates outside Hong Kong")
+
+    def key(name: str) -> str:  # same normalisation as hk-hospital/SKILL.md
+        return re.sub(r"[^a-z0-9]", "", name.lower())
+
+    with_ae = {key(h["institution_eng"]) for h in fac if h["with_AE_service_eng"] == "Yes"}
+    feed = {key(h["hospName"]) for h in fetch_json("https://www.ha.org.hk/opendata/aed/aedwtdata2-en.json")["waitTime"]}
+    need(with_ae == feed, f"A&E hospitals no longer join by name: {sorted(with_ae ^ feed)}")
+    with_ae_tc = {h["institution_tc"] for h in fac if h["with_AE_service_tc"] == "是"}
+    feed_tc = {h["hospName"] for h in fetch_json("https://www.ha.org.hk/opendata/aed/aedwtdata2-tc.json")["waitTime"]}
+    need(with_ae_tc == feed_tc, f"Chinese A&E hospital names no longer match exactly: {sorted(with_ae_tc ^ feed_tc)}")
+
+
 # --------------------------------------------------------------------------- news
 @check("hk-news", "RTHK feeds")
 def _():
@@ -415,6 +554,21 @@ def _():
             need(items, f"{url}: no items")
             for tag in ("title", "link", "description", "pubDate"):
                 need(f"<{tag}>" in items[0], f"{url}: item has no <{tag}>")
+
+
+@check("hk-news", "government press release feeds")
+def _():
+    for lang in ("en", "zh"):
+        url = f"https://www.info.gov.hk/gia/rss/general_{lang}.xml"
+        body = fetch_text(url)
+        need("<rss" in body, f"{url}: not an RSS document")
+        items = xml_items(body, "item")
+        need(len(items) >= 20, f"{url}: only {len(items)} items")
+        for item in items[:5]:
+            for tag in ("title", "link", "guid", "pubDate", "description"):
+                need(xml_value(item, tag), f"{url}: item has no <{tag}>")
+            need(xml_value(item, "pubDate").endswith("+0800"), f"{url}: item pubDate has no +0800 offset: {xml_value(item, 'pubDate')}")
+            need(xml_value(item, "link").startswith("https://www.info.gov.hk/gia/"), f"{url}: unexpected link {xml_value(item, 'link')}")
 
 
 # --------------------------------------------------------------------------- HKMA
@@ -503,6 +657,249 @@ def _():
         has_keys(feat["properties"], ["NAME_EN", "NAME_TC", "ADDRESS_EN", "ADDRESS_TC", "SEARCH01_EN", "LATITUDE", "LONGITUDE"], code)
         lon, lat = feat["geometry"]["coordinates"][:2]
         need(113.8 < lon < 114.5 and 22.1 < lat < 22.6, f"{code}: coordinates {lon},{lat} are not [lon, lat] in HK")
+
+
+# --------------------------------------------------------------------------- border
+IMMD = "https://secure1.info.gov.hk/immd/mobileapps/2bb9ae17/data/CPQueueTime{}.json"
+CONTROL_POINTS = {"HGP", "HYW", "HZM", "LMC", "LSC", "LWS", "MKT", "SBC", "STK"}  # from the data dictionary
+
+
+@check("hk-border", "control point waiting time status")
+def _():
+    listed = (ROOT / "hk-border" / "SKILL.md").read_text(encoding="utf-8")
+    for who in ("R", "V"):
+        d = fetch_json(IMMD.format(who))
+        need(isinstance(d, dict) and len(d) >= 6, f"{who}: expected an object keyed by control point, got {str(d)[:80]}")
+        need(set(d) <= CONTROL_POINTS, f"{who}: control point codes not in the skill: {sorted(set(d) - CONTROL_POINTS)}")
+        for code, row in d.items():
+            need(f"`{code}`" in listed, f"{code} is not listed in hk-border/SKILL.md")
+            has_keys(row, ["arrQueue", "depQueue"], f"{who}.{code}")
+            for field in ("arrQueue", "depQueue"):
+                need(row[field] in (0, 1, 2, 4, 99), f"{who}.{code}.{field}: undocumented status {row[field]!r}")
+
+
+# --------------------------------------------------------------------------- airport
+HKIA = "https://www.hongkongairport.com/flightinfo-rest/rest/flights/past?"
+
+
+@check("hk-airport", "passenger flights")
+def _():
+    # Yesterday first: that is what the specification promises.
+    day = HK_TODAY - dt.timedelta(days=1)
+    for arrival, extra in (("false", ["destination", "terminal", "aisle", "gate"]), ("true", ["origin", "baggage", "hall", "terminal", "stand"])):
+        blocks = fetch_json(HKIA + f"date={day}&lang=en&cargo=false&arrival={arrival}")
+        need(isinstance(blocks, list) and blocks, f"arrival={arrival}: expected a list of day blocks")
+        for block in blocks:
+            has_keys(block, ["date", "arrival", "cargo", "list", "lastUpdatedTime"], "day block")
+            need(re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\+08:00", block["lastUpdatedTime"]), f"lastUpdatedTime format: {block['lastUpdatedTime']}")
+        main = [b for b in blocks if b["date"] == str(day)]
+        need(len(main) == 1 and len(main[0]["list"]) > 100, f"arrival={arrival}: no full block for {day}; dates {[b['date'] for b in blocks]}")
+        need(str(main[0]["arrival"]).lower() == arrival and main[0]["cargo"] is False, "block does not echo the request")
+        for f in main[0]["list"]:
+            has_keys(f, ["time", "flight", "status", "statusCode", *extra], "flight")
+            need(re.fullmatch(r"\d\d:\d\d", f["time"]), f"time is not HH:MM: {f['time']!r}")
+            has_keys(first(f["flight"], "flight[]"), ["no", "airline"], "flight[0]")
+            need(re.fullmatch(r"[A-Z0-9]{2} \d{1,4}[A-Z]?", f["flight"][0]["no"]), f"flight number format: {f['flight'][0]['no']!r}")
+            ports = f["destination" if arrival == "false" else "origin"]
+            need(isinstance(ports, list) and ports and all(re.fullmatch(r"[A-Z]{3}", x) for x in ports), f"airport codes: {ports}")
+        texts = [f["status"] for f in main[0]["list"] if f["status"]]
+        word = "Dep" if arrival == "false" else "At gate"
+        need(sum(t.startswith(word) for t in texts) > len(texts) * 0.8, f"arrival={arrival}: status texts no longer start with {word!r}: {texts[:5]}")
+    zh = fetch_json(HKIA + f"date={day}&lang=zh_HK&cargo=false&arrival=true")
+    need(any(re.search(r"[一-鿿]", f["status"]) for b in zh for f in b["list"]), "lang=zh_HK did not return Chinese status text")
+
+
+@check("hk-airport", "cargo flights, today and the date range")
+def _():
+    day = HK_TODAY - dt.timedelta(days=1)
+    cargo = fetch_json(HKIA + f"date={day}&lang=en&cargo=true&arrival=false")
+    flight = first([f for b in cargo for f in b["list"]], "cargo departures")
+    has_keys(flight, ["time", "flight", "status", "statusCode", "destination"], "cargo flight")
+    need("gate" not in flight and "terminal" not in flight, "cargo flights now carry gate/terminal; update hk-airport")
+    # Same-day data is outside what the specification promises but the skill relies on it.
+    today = fetch_json(HKIA + f"date={HK_TODAY}&lang=en&cargo=false&arrival=true")
+    need(any(b["date"] == str(HK_TODAY) and len(b["list"]) > 100 for b in today), "no same-day arrivals; hk-airport says today works")
+    need(rejected(HKIA + f"date={HK_TODAY - dt.timedelta(days=120)}&lang=en&cargo=false&arrival=true"), "a date 120 days back was not rejected with HTTP 400")
+    need(rejected(HKIA + f"date={HK_TODAY + dt.timedelta(days=30)}&lang=en&cargo=false&arrival=true"), "a date 30 days ahead was not rejected with HTTP 400")
+
+
+# --------------------------------------------------------------------------- traffic
+STN_TAGS = ["INCIDENT_NUMBER", "INCIDENT_HEADING_EN", "INCIDENT_HEADING_CN", "INCIDENT_DETAIL_EN", "INCIDENT_DETAIL_CN", "LOCATION_EN",
+            "LOCATION_CN", "DISTRICT_EN", "DISTRICT_CN", "DIRECTION_EN", "DIRECTION_CN", "ANNOUNCEMENT_DATE", "INCIDENT_STATUS_EN",
+            "INCIDENT_STATUS_CN", "NEAR_LANDMARK_EN", "NEAR_LANDMARK_CN", "BETWEEN_LANDMARK_EN", "BETWEEN_LANDMARK_CN", "ID",
+            "CONTENT_EN", "CONTENT_CN", "LATITUDE", "LONGITUDE"]
+
+
+@check("hk-traffic", "special traffic news")
+def _():
+    for lang in ("tc", "en"):
+        url = f"https://www.td.gov.hk/{lang}/special_news/trafficnews.xml"
+        body = fetch_text(url)
+        need(re.search(r"<list[\s>]", body), f"{url}: root element is not <list>")
+        messages = xml_items(body, "message")
+        # Zero messages would be a new case: the skill says the latest announcement is always there.
+        need(messages, f"{url}: no <message>; document the empty case in hk-traffic")
+        for m in messages:
+            missing = [t for t in STN_TAGS if xml_value(m, t) is None]
+            need(not missing, f"{url}: message has no {missing}")
+            need(xml_value(m, "INCIDENT_STATUS_EN") in ("NEW", "UPDATED", "CLOSED"), f"undocumented status {xml_value(m, 'INCIDENT_STATUS_EN')!r}")
+            need(re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d", xml_value(m, "ANNOUNCEMENT_DATE")), f"ANNOUNCEMENT_DATE format: {xml_value(m, 'ANNOUNCEMENT_DATE')}")
+            need(xml_value(m, "CONTENT_EN") and xml_value(m, "CONTENT_CN"), "CONTENT_EN or CONTENT_CN is empty")
+    # The skill sends agents to the archive for earlier announcements.
+    target = urllib.parse.quote("https://www.td.gov.hk/tc/special_news/trafficnews.xml", safe="")
+    day = HK_TODAY - dt.timedelta(days=1)
+    versions = fetch_json(f"https://api.data.gov.hk/v1/historical-archive/list-file-versions?url={target}&start={day:%Y%m%d}&end={day:%Y%m%d}")
+    stamp = first(versions.get("timestamps"), "archived traffic news versions")
+    old = fetch_text(f"https://api.data.gov.hk/v1/historical-archive/get-file?url={target}&time={stamp}")
+    need(xml_items(old, "message"), "archived traffic news snapshot has no <message>")
+
+
+# --------------------------------------------------------------------------- air quality
+EPD = "https://www.aqhi.gov.hk/epd/ddata/html/out/"
+AQHI_RISK = {"Low", "Moderate", "High", "Very High", "Serious"}
+
+
+@check("hk-air-quality", "current AQHI feed")
+def _():
+    listed = (ROOT / "hk-air-quality" / "SKILL.md").read_text(encoding="utf-8")
+    items = xml_items(fetch_text(EPD + "aqhi_ind_rss_Eng.xml"), "item")
+    need(len(items) >= 10, f"only {len(items)} stations in the current AQHI feed")
+    for item in items:
+        desc, station = xml_value(item, "description"), xml_value(item, "title")
+        m = re.fullmatch(r"(.+?) - (General|Roadside) Stations: (\d+\+?) (.+?) - .+", desc or "")
+        need(m, f"description no longer splits into station, type, AQHI and risk: {desc!r}")
+        need(m.group(1) == station, f"title {station!r} differs from the description {desc!r}")
+        need(m.group(4) in AQHI_RISK, f"undocumented health risk {m.group(4)!r}")
+        need(f"| {station} |" in listed, f"station {station!r} is not in hk-air-quality/SKILL.md")
+        need((xml_value(item, "pubDate") or "").endswith("+0800"), f"pubDate has no +0800 offset: {xml_value(item, 'pubDate')}")
+    for item in xml_items(fetch_text(EPD + "aqhi_ind_rss_ChT.xml"), "item"):
+        need(f"| {xml_value(item, 'title')} |" in listed, f"Chinese station name {xml_value(item, 'title')!r} is not in hk-air-quality/SKILL.md")
+        need(re.fullmatch(r".+ - (一般|路邊)監測站: \d+\+? \S+ - .+", xml_value(item, "description") or ""), f"Chinese description format: {xml_value(item, 'description')!r}")
+
+
+@check("hk-air-quality", "past 24 hours: AQHI and pollutants")
+def _():
+    body = fetch_text(EPD + "24aqhi_Eng.xml")
+    need("<AQHI24HrReport>" in body and xml_value(body, "lastBuildDate"), "24aqhi: root element or lastBuildDate missing")
+    rows = xml_items(body, "item")
+    stations: dict[str, list[str]] = {}
+    for row in rows:
+        need(xml_value(row, "type") in ("General Stations", "Roadside Stations"), f"undocumented station type {xml_value(row, 'type')!r}")
+        # "-" marks an hour with no reading, as the skill documents.
+        need(re.fullmatch(r"-|\d+\+?", xml_value(row, "aqhi") or ""), f"aqhi value {xml_value(row, 'aqhi')!r}")
+        need((xml_value(row, "DateTime") or "").endswith("+0800"), "DateTime has no +0800 offset")
+        stations.setdefault(xml_value(row, "StationName"), []).append(xml_value(row, "DateTime"))
+    need(len(stations) >= 10 and all(len(v) == 24 for v in stations.values()), f"not 24 hourly rows per station: { {k: len(v) for k, v in stations.items()} }")
+    to_time = dt.datetime.strptime
+    one = next(iter(stations.values()))
+    need(to_time(one[0], "%a, %d %b %Y %H:%M:%S %z") < to_time(one[-1], "%a, %d %b %Y %H:%M:%S %z"), "rows are no longer oldest first")
+
+    pc = xml_items(fetch_text(EPD + "24pc_Eng.xml"), "PollutantConcentration")
+    need(len(pc) == len(rows), f"24pc has {len(pc)} rows, 24aqhi has {len(rows)}")
+    for row in pc:
+        need(xml_value(row, "StationName") in stations, f"24pc station {xml_value(row, 'StationName')!r} is not in 24aqhi")
+        for tag in ("NO2", "O3", "SO2", "CO", "PM10", "PM2.5"):
+            value = xml_value(row, tag)
+            # A reading below 1 comes without a leading zero (".9"), as the skill documents.
+            need(value is not None and re.fullmatch(r"-|\d*\.?\d+", value), f"{tag} value {value!r}")
+    need("<細顆粒物>" in fetch_text(EPD + "24pc_ChT.xml"), "24pc_ChT.xml no longer uses Chinese element names")
+
+
+@check("hk-air-quality", "forecast and dashboard copies")
+def _():
+    forecast = fetch_json("https://static.data.gov.hk/opendata/dataset/aqhi/aqhi-forecast.json")
+    for row in forecast:
+        has_keys(row, ["type", "date", "time", "health_risk_min", "health_risk_max", "publish_date"], "forecast row")
+        need(row["type"] in ("general", "roadside") and row["time"] in ("A.M.", "P.M."), f"undocumented forecast row {row}")
+        need({row["health_risk_min"], row["health_risk_max"]} <= AQHI_RISK, f"undocumented health risk in {row}")
+    need(forecast, "forecast is empty")
+    dash = fetch_json("https://dashboard.data.gov.hk/api/aqhi-individual?format=json")
+    has_keys(first(dash, "dashboard"), ["station", "aqhi", "health_risk", "publish_date"], "dashboard row")
+
+
+# --------------------------------------------------------------------------- prices
+PRICE_CHAINS = {"WELLCOME", "PARKNSHOP", "JASONS", "AEON", "WATSONS", "MANNINGS", "DCHFOOD", "SASA", "LUNGFUNG"}
+
+
+@check("hk-prices", "Online Price Watch")
+def _():
+    products = fetch_json("https://online-price-watch.consumer.org.hk/opw/opendata/pricewatch.json")
+    need(isinstance(products, list) and len(products) > 500, "pricewatch.json is not a list of products")
+    for p in products:
+        has_keys(p, ["code", "brand", "name", "cat1Name", "cat2Name", "cat3Name", "prices", "offers"], str(p.get("code")))
+        for field in ("brand", "name", "cat1Name", "cat2Name", "cat3Name"):
+            has_keys(p[field], ["en", "zh-Hant", "zh-Hans"], f"{p['code']}.{field}")
+        for price in p["prices"]:
+            has_keys(price, ["supermarketCode", "price"], f"{p['code']}.prices[]")
+            need(isinstance(price["price"], str) and re.fullmatch(r"\d+(\.\d+)?", price["price"]), f"{p['code']}: price {price['price']!r} is not a numeric string")
+        for offer in p["offers"]:
+            has_keys(offer, ["supermarketCode", "en", "zh-Hant", "zh-Hans"], f"{p['code']}.offers[]")
+    chains = {x["supermarketCode"] for p in products for x in p["prices"] + p["offers"]}
+    need(chains <= PRICE_CHAINS, f"chain codes not in hk-prices: {sorted(chains - PRICE_CHAINS)}")
+    listed = (ROOT / "hk-prices" / "SKILL.md").read_text(encoding="utf-8")
+    cats = {p["cat1Name"]["en"] for p in products}
+    need(all(c in listed for c in cats), f"top-level categories not in hk-prices: {sorted(c for c in cats if c not in listed)}")
+    need(any(len(p["prices"]) > 1 for p in products), "no product has prices at two chains")
+
+
+@check("hk-prices", "auto-fuel pump prices")
+def _():
+    fuels = fetch_json("https://www.consumer.org.hk/pricewatch/oilwatch/opendata/oilprice.json")
+    need({f["type"]["en"] for f in fuels} >= {"Standard Petrol", "Premium Petrol", "Diesel"}, f"fuel types changed: {[f['type'] for f in fuels]}")
+    for fuel in fuels:
+        has_keys(fuel["type"], ["en", "tc", "sc"], "type")
+        row = first(fuel["prices"], "prices")
+        has_keys(row, ["vendor", "price"], "prices[0]")
+        has_keys(row["vendor"], ["en", "tc", "sc"], "vendor")
+        need(isinstance(row["price"], str) and 5 < float(row["price"]) < 100, f"pump price {row['price']!r} is not HK$ per litre as a string")
+
+
+# --------------------------------------------------------------------------- housing
+HA_PSI = "https://data.housingauthority.gov.hk/psi/rest/export/"
+PRH_TYPES = ["Income and Net Asset Limits",
+             "Income and Net Asset Limits for Elderly Households (i.e. all member(s) of a family is/are elderly person(s) of age 60 or above)",
+             "Income and Net Asset Limits for Non-Related Elderly Households"]
+
+
+@check("hk-housing", "PRH income and asset limits")
+def _():
+    rows = fetch_json(HA_PSI + "prh-inc-ast-lmt")["data"]
+    for r in rows:
+        has_keys(r, ["id", "inc_ast_lmt_type", "family_size", "income_limit", "asset_limit", "effective_from"], "limit row")
+        need(r["inc_ast_lmt_type"] in PRH_TYPES, f"undocumented inc_ast_lmt_type {r['inc_ast_lmt_type']!r}")
+        need(r["income_limit"].isdigit() and r["asset_limit"].isdigit(), f"limits are not digit strings: {r}")
+        need(re.fullmatch(r"\d{4}/\d\d/\d\d", r["effective_from"]), f"effective_from format: {r['effective_from']}")
+    need({r["inc_ast_lmt_type"] for r in rows} == set(PRH_TYPES), "one of the three sets of limits is missing")
+    general = {r["family_size"]: int(r["income_limit"]) for r in rows if r["inc_ast_lmt_type"] == PRH_TYPES[0]}
+    need({"1-person", "4-person", "10-person or above"} <= set(general), f"family sizes changed: {sorted(general)}")
+    need(general["1-person"] < general["4-person"] < general["10-person or above"], "income limits no longer rise with household size")
+    listed = (ROOT / "hk-housing" / "SKILL.md").read_text(encoding="utf-8")
+    tc = fetch_json(HA_PSI + "prh-inc-ast-lmt/tc/json")["data"]
+    need(len(tc) == len(rows), "Chinese and English limit rows differ in number")
+    for kind in {r["inc_ast_lmt_type"] for r in tc}:
+        need(f"`{kind}`" in listed, f"Chinese limit type {kind!r} is not in hk-housing/SKILL.md")
+    need(any(r["family_size"] == "4人" for r in tc), "Chinese family_size is no longer like '4人'")
+    need(len(fetch_json(HA_PSI + "prh-inc-ast-lmt/sc/json")["data"]) == len(rows), "Simplified Chinese limits differ in number")
+    need(rejected(HA_PSI + "prh-inc-ast-lmt/xx/json"), "an unknown language code was not rejected with HTTP 400")
+
+
+@check("hk-housing", "public housing estates")
+def _():
+    estates = fetch_json(HA_PSI + "prh-estates")["data"]
+    need(len(estates) > 100, f"only {len(estates)} estates")
+    for e in estates:
+        has_keys(e, ["Estate_Name", "District_Name", "Region_Name", "Map_Latitude", "Map_Longitude", "Type_of_Estate", "Year_of_Intake",
+                     "Type_of_Block", "No_of_Blocks", "Name_of_Block", "No_of_Rental_Flats", "Flat_Size_m2",
+                     "Estate_Management_Advisory_Committee_EMAC", "District_Tenancy_Management_Office_Estate_Office",
+                     "Property_Management", "Carpark_Management", "Estate_Website", "Further_Information"], e.get("Estate_Name", "?"))
+        need(isinstance(e["Map_Latitude"], str) and 22.1 < float(e["Map_Latitude"]) < 22.6 and 113.8 < float(e["Map_Longitude"]) < 114.5,
+             f"{e['Estate_Name']}: coordinates {e['Map_Latitude']},{e['Map_Longitude']}")
+        need(e["Region_Name"] in ("Hong Kong Island", "Kowloon", "New Territories"), f"undocumented Region_Name {e['Region_Name']!r}")
+        # Same extraction as hk-housing/SKILL.md.
+        flats = re.match(r"[\d ]+", e["No_of_Rental_Flats"])
+        need(flats and flats.group().replace(" ", "").isdigit() and "as at" in e["No_of_Rental_Flats"], f"No_of_Rental_Flats format: {e['No_of_Rental_Flats']!r}")
+    tc = fetch_json(HA_PSI + "prh-estates/tc/json")["data"]
+    need(len(tc) == len(estates) and re.search(r"[一-鿿]", tc[0]["Estate_Name"]), "the /tc/json estates list is not the Chinese version")
 
 
 # --------------------------------------------------------------------------- combined skill

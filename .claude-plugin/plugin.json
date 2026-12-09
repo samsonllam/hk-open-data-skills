@@ -1,6 +1,6 @@
 {
   "name": "hk-open-data",
-  "description": "Agent skills for Hong Kong's public open data: weather, buses, MTR, parking, A&E waiting times, news, HKMA figures, public holidays and leisure facilities. No API keys, official sources only.",
+  "description": "Agent skills for Hong Kong's public open data: weather, air quality, buses, MTR, flights, border crossings, traffic news, parking, A&E waiting times, news, supermarket prices, public housing, HKMA figures, public holidays and leisure facilities. No API keys, official sources only.",
   "author": {
     "name": "Samson Lam",
     "url": "https://github.com/samsonllam"
@@ -8,17 +8,23 @@
   "homepage": "https://github.com/samsonllam/hk-open-data-skills",
   "repository": "https://github.com/samsonllam/hk-open-data-skills",
   "license": "MIT",
-  "keywords": ["hong-kong", "open-data", "weather", "transport", "mtr", "bus", "parking", "agent-skills"],
+  "keywords": ["hong-kong", "open-data", "weather", "air-quality", "transport", "mtr", "bus", "airport", "traffic", "parking", "prices", "housing", "agent-skills"],
   "skills": [
+    "./hk-air-quality",
+    "./hk-airport",
+    "./hk-border",
     "./hk-facilities",
     "./hk-finance",
     "./hk-geodata",
     "./hk-holidays",
     "./hk-hospital",
+    "./hk-housing",
     "./hk-mortgage",
     "./hk-news",
     "./hk-open-data",
     "./hk-parking",
+    "./hk-prices",
+    "./hk-traffic",
     "./hk-transport",
     "./hk-weather"
   ]

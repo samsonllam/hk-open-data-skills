@@ -1,6 +1,6 @@
 ---
 name: hk-hospital
-description: Query real-time A&E (Accident & Emergency) waiting times at Hong Kong public hospitals from the Hospital Authority. Use when the user asks about emergency room wait times, which hospital has the shortest queue, A&E waiting times, or any question about going to the emergency department in Hong Kong. Covers all 18 public hospitals with A&E services.
+description: Query real-time A&E (Accident & Emergency) waiting times at Hong Kong public hospitals from the Hospital Authority, plus the address and coordinates of every Hospital Authority hospital. Use when the user asks about emergency room wait times, which hospital has the shortest queue, A&E waiting times, the nearest A&E or public hospital, a public hospital's address, or any question about going to the emergency department in Hong Kong. Covers all 18 public hospitals with A&E services.
 license: MIT
 ---
 
@@ -99,6 +99,80 @@ def to_minutes(text):
 
 The API is the source of truth for this list: use the `hospName` values it returns.
 
+## Hospital Addresses and Coordinates
+
+The Hospital Authority publishes its hospital list with addresses and WGS84 coordinates.
+Use it to answer "which A&E is nearest" without geocoding.
+
+```bash
+curl -s "https://www.ha.org.hk/opendata/facility-hosp.json"
+```
+
+A JSON array, one object per hospital or institution, English and Chinese in the same record:
+
+```json
+{
+  "cluster_eng": "New Territories East Cluster",
+  "institution_eng": "Alice Ho Miu Ling Nethersole Hospital",
+  "with_AE_service_eng": "Yes",
+  "address_eng": "11 Chuen On Road, Tai Po, NT",
+  "cluster_tc": "新界東醫院聯網",
+  "institution_tc": "雅麗氏何妙齡那打素醫院",
+  "with_AE_service_tc": "是",
+  "address_tc": "新界大埔全安路11號",
+  "cluster_sc": "新界东医院联网",
+  "institution_sc": "雅丽氏何妙龄那打素医院",
+  "with_AE_service_sc": "是",
+  "address_sc": "新界大埔全安路11号",
+  "latitude": 22.458696,
+  "longitude": 114.17479
+}
+```
+
+- `institution_eng` / `_tc` / `_sc` — full name of the hospital or institution
+- `with_AE_service_eng` — `Yes` or `No` (`是` / `否` in the Chinese fields). The list also holds
+  hospitals **without** A&E, so filter on `Yes` before recommending one for an emergency
+- `cluster_eng` — one of the six hospital clusters, e.g. `Kowloon Central Cluster` 九龍中醫院聯網
+- `address_eng` / `_tc` / `_sc` — street address
+- `latitude`, `longitude` — WGS84, as numbers
+
+The file has no timestamp. The Hospital Authority updates it quarterly.
+
+### Joining to the waiting times
+
+Join on the hospital name. The Chinese names match exactly (`hospName` in `aedwtdata2-tc.json`
+against `institution_tc`). In English one name is punctuated differently: the waiting time
+feed says `St John Hospital` and this list says `St. John Hospital`. Strip punctuation before
+comparing:
+
+```python
+import json, math, re, urllib.request
+
+def load(url):
+    # www.ha.org.hk answers HTTP 403 to Python's default User-Agent, so send one.
+    req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
+    return json.loads(urllib.request.urlopen(req).read().decode("utf-8-sig"))
+
+def key(name):
+    return re.sub(r"[^a-z0-9]", "", name.lower())
+
+waits = {key(h["hospName"]): h for h in load("https://www.ha.org.hk/opendata/aed/aedwtdata2-en.json")["waitTime"]}
+here = (22.4445, 114.1705)   # the user's latitude, longitude
+for h in load("https://www.ha.org.hk/opendata/facility-hosp.json"):
+    if h["with_AE_service_eng"] == "Yes":
+        metres = math.hypot((h["latitude"] - here[0]) * 110767, (h["longitude"] - here[1]) * 103003)
+        w = waits.get(key(h["institution_eng"]), {})
+        print(round(metres / 1000, 1), "km", h["institution_eng"], "|", w.get("t3p50"), "|", w.get("t45p50"))
+```
+
+The distance is a straight line. St John Hospital is on Cheung Chau and Hong Kong Island
+hospitals are across the harbour from Kowloon, so check that the nearest one is actually
+reachable before recommending it.
+
+The same dataset has two sibling files with the same fields except `with_AE_service_*`:
+`https://www.ha.org.hk/opendata/facility-sop.json` (specialist outpatient clinics) and
+`https://www.ha.org.hk/opendata/facility-fmc.json` (family medicine clinics).
+
 ## Presentation Guidelines
 
 - Most people asking are category III–V patients: sort by `t3p50`, or by `t45p50` for minor complaints
@@ -107,9 +181,12 @@ The API is the source of truth for this list: use the `hospName` values it retur
   so it often shows zero: do not recommend it to someone who is not on the island
 - Use 🟢 (<30 min), 🟡 (30–60 min), 🔴 (>60 min) for the category III median
 - Always show the update time
-- If the user is in a specific area, suggest nearby hospitals (combine with hk-geodata)
+- If the user is in a specific area, rank A&E hospitals by distance using the coordinates in
+  `facility-hosp.json`, then show the wait at the nearest two or three (use hk-geodata to turn a
+  place name into coordinates)
 - Remind users that triage decides the order: critical cases are always seen first, whatever the listed wait
 - For Chinese output, use the 繁體中文 endpoint
 
 Source: Hospital Authority. Field definitions follow the
-[Data Specification for A&E Waiting Time](https://www.ha.org.hk/opendata/Data-Specification-for-A&E-Waiting-Time-en.pdf).
+[Data Specification for A&E Waiting Time](https://www.ha.org.hk/opendata/Data-Specification-for-A&E-Waiting-Time-en.pdf)
+and the [Data Specification for the List of HA Hospitals, Institutions and Clinics](https://www.ha.org.hk/opendata/Data-Specification-for-List-of-HA-Hospitals-Institutions-SOPCs-FMCs-en.pdf).

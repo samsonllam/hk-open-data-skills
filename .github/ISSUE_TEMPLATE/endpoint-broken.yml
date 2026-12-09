@@ -8,11 +8,17 @@ body:
       label: Skill
       options:
         - hk-weather
+        - hk-air-quality
         - hk-transport
+        - hk-airport
+        - hk-border
+        - hk-traffic
         - hk-parking
         - hk-geodata
         - hk-hospital
         - hk-news
+        - hk-prices
+        - hk-housing
         - hk-finance
         - hk-mortgage
         - hk-holidays

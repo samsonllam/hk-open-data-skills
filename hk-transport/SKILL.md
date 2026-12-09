@@ -1,6 +1,6 @@
 ---
 name: hk-transport
-description: Query Hong Kong public transport data including KMB bus, Citybus, GMB minibus, NLB (Lantau bus), MTR heavy rail, and Light Rail real-time arrival times and route information. Use when the user asks about bus arrival times, MTR schedules, minibus routes, light rail, which bus to take, next train time, or any public transport question in Hong Kong.
+description: Query Hong Kong public transport data including KMB bus, Citybus, GMB minibus, NLB (Lantau bus), MTR heavy rail, and Light Rail real-time arrival times and route information, plus MTR, Airport Express, Light Rail and MTR Bus fares. Use when the user asks about bus arrival times, MTR schedules, minibus routes, light rail, which bus to take, next train time, how much an MTR journey costs (港鐵車費, Octopus, child, elderly or student fare), or any public transport question in Hong Kong.
 license: MIT
 ---
 
@@ -232,6 +232,99 @@ Response: `{ status, system_time, platform_list: [{ platform_id, route_list: [{ 
 Stop IDs are numbers from 1 to 920 (e.g. 1 = Tuen Mun Ferry Pier). See
 [references/lrt-stations.md](references/lrt-stations.md) for the full list with the routes serving each stop.
 
+## MTR Fares
+
+MTR publishes its fare tables as CSV files. They are static files, not an API: there are no
+query parameters, so download and filter.
+
+| File | Covers | Size |
+|------|--------|------|
+| `https://opendata.mtr.com.hk/data/mtr_lines_fares.csv` | Heavy rail, every station to every station. **No Airport Express** | about 750 KB |
+| `https://opendata.mtr.com.hk/data/airport_express_fares.csv` | Airport Express | under 1 KB |
+| `https://opendata.mtr.com.hk/data/light_rail_fares.csv` | Light Rail, stop to stop | about 270 KB |
+| `https://opendata.mtr.com.hk/data/mtr_bus_fares.csv` | MTR Bus and feeder bus (K routes, 506), flat fare per route | about 2 KB |
+
+All fares are in HK dollars. The files have no date inside, and a file can be many months
+old. Show the file date with any fare you quote:
+
+```bash
+curl -sI "https://opendata.mtr.com.hk/data/mtr_lines_fares.csv" | grep -i last-modified
+```
+
+### Heavy rail: `mtr_lines_fares.csv`
+
+One row per origin and destination pair, in both directions, so the file is large.
+**Never read it whole.** Station names are in English and quoted, so grep for the exact pair:
+
+```bash
+curl -s "https://opendata.mtr.com.hk/data/mtr_lines_fares.csv" | grep -e '^"SRC_STATION_NAME"' -e '^"Tsuen Wan",[0-9]*,"Central",'
+```
+```
+"SRC_STATION_NAME","SRC_STATION_ID","DEST_STATION_NAME","DEST_STATION_ID","OCT_ADT_FARE","OCT_STD_FARE","OCT_JOYYOU_SIXTY_FARE","SINGLE_ADT_FARE","OCT_CON_CHILD_FARE","OCT_CON_ELDERLY_FARE","OCT_CON_PWD_FARE","SINGLE_CON_CHILD_FARE","SINGLE_CON_ELDERLY_FARE"
+"Tsuen Wan",25,"Central",1,15.80,7.40,3.20,16.00,7.40,3.20,3.20,7.50,7.50
+```
+
+| Column | Fare |
+|--------|------|
+| `OCT_ADT_FARE` | Adult Octopus 成人八達通. The one most people mean by "the fare" |
+| `SINGLE_ADT_FARE` | Adult single journey ticket 成人單程票 |
+| `OCT_STD_FARE` | Personalised Octopus with student status 學生 |
+| `OCT_CON_CHILD_FARE` | Child Octopus / Elderly Octopus 小童 |
+| `OCT_JOYYOU_SIXTY_FARE` | JoyYou Card, aged 60 to 64 樂悠咭 |
+| `OCT_CON_ELDERLY_FARE` | JoyYou Card, aged 65 or above 樂悠咭 |
+| `OCT_CON_PWD_FARE` | Concession Octopus for eligible persons with disabilities 殘疾人士 |
+| `SINGLE_CON_CHILD_FARE` | Concession single journey ticket, child |
+| `SINGLE_CON_ELDERLY_FARE` | Concession single journey ticket, senior citizen |
+
+- **Station names are English only**, spelled as in the English column of
+  [references/mtr-stations.md](references/mtr-stations.md). Translate a Chinese station name with that table first
+- `SRC_STATION_ID` / `DEST_STATION_ID` are numeric station IDs from MTR's
+  `https://opendata.mtr.com.hk/data/mtr_lines_and_stations.csv` (column `Station ID`). They are
+  **not** the three-letter codes used by `getSchedule.php`. Matching by name is simpler
+- There is one row per pair of stations and no line column: the fare does not depend on the route
+- Interchange pairs that count as the same station have a fare of `0.00` (e.g. `Central` to `Hong Kong`)
+- The boundary stations `Lo Wu` and `Lok Ma Chau` are in the file
+
+### Airport Express: `airport_express_fares.csv`
+
+Airport and AsiaWorld-Expo are **not** in `mtr_lines_fares.csv`. Use this file, which has its own columns:
+
+```
+ST_FROM,ST_FROM_ID,ST_TO,ST_TO_ID,OCT_ADT_FARE,OCT_CHD_FARE,SINGLE_ADT_FARE,SINGLE_CHD_FARE
+HongKong,44,Airport,47,120,60,130,65
+```
+
+- Station names here are `HongKong` (no space), `Kowloon`, `Tsing Yi`, `Airport`, `AsiaWorld-Expo`
+- `OCT_ADT_FARE` / `SINGLE_ADT_FARE` — adult, including persons aged 65 or above, by Octopus / single journey ticket
+- `OCT_CHD_FARE` / `SINGLE_CHD_FARE` — child aged 3 to 11
+- The file is small enough to read whole
+
+### Light Rail: `light_rail_fares.csv`
+
+```
+"from_station_id","to_station_id","fare_octo_adult","fare_octo_child","fare_octo_elderly","fare_octo_pwd","fare_octo_student","fare_octo_joyyou_sixty","fare_single_adult","fare_single_child","fare_single_elderly"
+"1","100",5.40,2.60,2.00,2.00,2.60,2.00,6.50,3.50,3.50
+```
+
+The two ID columns are the Light Rail stop IDs in [references/lrt-stations.md](references/lrt-stations.md).
+Filter by both IDs (`grep '^"1","100",'`). `fare_octo_elderly` is the JoyYou Card (65 or above)
+fare and `fare_octo_joyyou_sixty` the JoyYou Card (60 to 64) fare.
+
+### MTR Bus: `mtr_bus_fares.csv`
+
+One row per route: `ROUTE_ID` (e.g. `K12`, `506`), then `FARE_OCTO_ADULT`, `FARE_OCTO_CHILD`,
+`FARE_OCTO_ELDERLY`, `FARE_OCTO_JOYU`, `FARE_OCTO_PWD`, `FARE_OCTO_STUDENT`, `FARE_SINGLE_ADULT`,
+`FARE_SINGLE_CHILD`, `FARE_SINGLE_ELDERLY`, and `REFERENCE_ID`. A route can appear on more than
+one row with different `REFERENCE_ID` values. Three further `FARE_SINGLE_*` columns hold `-`.
+
+### What the fare files do not cover
+
+- Interchange discounts, monthly passes, promotions and fare savers
+- Fares of KMB, Citybus, minibus and NLB (NLB returns a `fare` per stop in its own API, see above)
+- Day passes and tourist tickets
+
+Field definitions: MTR's [data dictionary](https://opendata.mtr.com.hk/doc/DataDictionary.zip).
+
 ## Presentation Tips
 
 - Show the next 2–3 arrivals with minutes remaining
@@ -240,3 +333,4 @@ Stop IDs are numbers from 1 to 920 (e.g. 1 = Tuen Mun Ferry Pier). See
 - Use 🚌 for bus, 🚐 for minibus, 🚇 for MTR, 🚃 for Light Rail
 - Format times relative to now: "3 分鐘後", "12:45 (5 min)"
 - If the list is empty or every `eta` is `null`, say there is no service or no prediction right now rather than "error"
+- For fares, lead with the adult Octopus fare, then the concession the user asked about, and give the date of the fare file

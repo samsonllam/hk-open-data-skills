@@ -7,6 +7,26 @@ and versions follow the scheme in [CONTRIBUTING.md](CONTRIBUTING.md#releases).
 
 ### Added
 
+- **hk-border** (new skill): how busy immigration clearance is at each land boundary control point, for
+  residents and for visitors, from the Immigration Department. Status levels, not minutes.
+- **hk-airport** (new skill): passenger and cargo arrivals and departures at Hong Kong International Airport,
+  with status, terminal, check-in aisle, gate, baggage belt and arrival hall.
+- **hk-traffic** (new skill): the Transport Department's Special Traffic News. The feed holds the latest
+  announcement only, so the skill explains how to read the incident status and what cannot be concluded from it.
+- **hk-air-quality** (new skill): AQHI and health risk by station, the past 24 hours, pollutant
+  concentrations and the forecast, from the Environmental Protection Department.
+- **hk-prices** (new skill): the Consumer Council's Online Price Watch (supermarket and chain store prices
+  and offers) and auto-fuel pump prices.
+- **hk-housing** (new skill): income and asset limits for a public rental housing application, and the
+  profile of every public housing estate, from the Housing Authority.
+- **hk-hospital**: the Hospital Authority hospital list with addresses and coordinates, and how to join it
+  to the A&E waiting times to find the nearest A&E.
+- **hk-geodata**: the Address Lookup Service, which returns latitude, longitude and district for a street
+  address or building without a grid conversion.
+- **hk-news**: HKSAR Government press release feeds in English and Chinese.
+- **hk-transport**: MTR, Airport Express, Light Rail and MTR Bus fare files.
+- `check_endpoints.py`: checks for all of the above; `fetch()` can send extra request headers (the Address
+  Lookup Service needs `Accept: application/json`); helpers for XML, RSS and CSV sources.
 - Claude Code plugin: the repository is now a plugin marketplace. `/plugin marketplace add samsonllam/hk-open-data-skills`,
   then `/plugin install hk-open-data@hk-open-data-skills`, installs every skill. `validate_skills.py` keeps the manifests
   in `.claude-plugin/` in step with the skill folders and fails if anything but skills would ship in the plugin.
