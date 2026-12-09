@@ -24,7 +24,7 @@ jobs:
   check:
     name: Live API contract check
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 30
     permissions:
       contents: read
       issues: write
@@ -35,6 +35,15 @@ jobs:
         id: stations
         continue-on-error: true
         run: python3 scripts/gen_stations.py --check
+
+      # gen_csdi_layers.py is left out: it takes minutes, and check_endpoints.py verifies its tables.
+      - name: Other generated reference tables are up to date
+        id: tables
+        continue-on-error: true
+        run: |
+          python3 scripts/gen_journey_time.py --check
+          python3 scripts/gen_ferry_routes.py --check
+          python3 scripts/gen_weather_stations.py --check
 
       - name: Endpoints match the documentation
         id: endpoints
@@ -47,6 +56,7 @@ jobs:
           {
             echo "## Endpoint check"
             echo "- Station tables: ${{ steps.stations.outcome }}"
+            echo "- Other reference tables: ${{ steps.tables.outcome }}"
             echo "- Endpoints: ${{ steps.endpoints.outcome }}"
             echo
             cat report.md 2>/dev/null || true
@@ -55,7 +65,7 @@ jobs:
       - name: Open or update a drift issue
         if: >-
           github.event_name != 'pull_request' &&
-          (steps.stations.outcome == 'failure' || steps.endpoints.outcome == 'failure')
+          (steps.stations.outcome == 'failure' || steps.tables.outcome == 'failure' || steps.endpoints.outcome == 'failure')
         env:
           GH_TOKEN: ${{ github.token }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
@@ -64,6 +74,7 @@ jobs:
             echo "The scheduled endpoint check found a difference between the live APIs and the skill docs."
             echo
             echo "- Station tables: ${{ steps.stations.outcome }} (fix with \`python3 scripts/gen_stations.py\`)"
+            echo "- Other reference tables: ${{ steps.tables.outcome }} (fix with \`make tables\`)"
             echo "- Endpoints: ${{ steps.endpoints.outcome }}"
             echo
             cat report.md 2>/dev/null || true
@@ -81,5 +92,5 @@ jobs:
           fi
 
       - name: Fail the job if anything drifted
-        if: steps.stations.outcome == 'failure' || steps.endpoints.outcome == 'failure'
+        if: steps.stations.outcome == 'failure' || steps.tables.outcome == 'failure' || steps.endpoints.outcome == 'failure'
         run: exit 1

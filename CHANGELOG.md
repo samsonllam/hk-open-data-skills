@@ -5,6 +5,64 @@ and versions follow the scheme in [CONTRIBUTING.md](CONTRIBUTING.md#releases).
 
 ## [Unreleased]
 
+### Added
+
+- **hk-ferry** (new skill): Transport Department timetables and fare tables for the licensed ferry routes, live ETA
+  from Sun Ferry and Hong Kong & Kowloon Ferry, Star Ferry frequencies and fares, ferry and kaito routes and piers,
+  and the Marine Department arrival and departure board for Macau and Mainland ferries.
+- **hk-immigration** (new skill): visa-free access for HKSAR passport holders, visit visa requirements for coming to
+  Hong Kong, and Immigration offices with addresses, working hours and coordinates.
+- **hk-nearby** (new skill): government facility lists with coordinates from the CSDI Portal through one
+  distance-filter query: elderly centres, care homes, clinics, police and fire stations, AEDs, post offices,
+  libraries, community halls, study rooms, Wi-Fi.HK hotspots, water dispensers and more.
+- **hk-amenities** (new skill): public toilets, public markets and cooked food markets, refuse collection points,
+  bathhouses, hawker bazaars, cemeteries and columbaria from the Food and Environmental Hygiene Department, with a
+  nearest-facility recipe and the kinds of stalls in each market.
+- **hk-recycling** (new skill): Environmental Protection Department recyclable collection points by waste type,
+  distance and whether the public may use them.
+- **hk-schools** (new skill): the Education Bureau's School Location and Information list (kindergartens, primary,
+  secondary and special schools), with filter recipes.
+- **hk-tax** (new skill): Inland Revenue Department salaries tax allowances, deduction limits, tax rates and tax
+  reductions by year of assessment, with an estimate that follows the department's published formula.
+- **hk-statistics** (new skill): headline Census and Statistics Department tables (population, CPI, unemployment,
+  GDP, merchandise trade, median household income, median employment earnings) through the web table API, with a
+  helper that asks for chosen series and periods only, and the steps to find and read any other table.
+- **hk-jobs** (new skill): government job vacancies advertised by the Civil Service Bureau, with closing dates, pay
+  and entry requirements.
+- **hk-events** (new skill): cultural programmes at LCSD venues and the daily list of events on sale through URBTIX.
+- **hk-hiking** (new skill): the Agriculture, Fisheries and Conservation Department's closed trail list and country
+  park hiking trails with length, difficulty, start and finish points.
+- **hk-traffic**: journey times from the Transport Department's roadside Journey Time Indicator signs to the three
+  harbour crossings, the airport and major tunnel routes, with a generated sign and destination table.
+- **hk-weather**: readings by station (temperature, maximum and minimum, humidity, wind, Hong Kong Heat Index, WBGT,
+  15-minute UV), lightning counts by region, past-hour rainfall by station, visibility, predicted tides and the latest
+  measured tide from the Observatory and the Marine Department. Station names are in a generated reference table.
+- **hk-hospital**: waiting time for new case booking at specialist outpatient clinics, by cluster and specialty.
+- **hk-parking**: on-street metered parking spaces with live vacant or occupied status, and public EV chargers by
+  location, speed and socket standard, with availability for the sites that report it.
+- **hk-border**: daily passenger traffic by control point, direction and passenger group since 2021, including the
+  airport, West Kowloon and the ferry terminals.
+- **hk-finance**: HIBOR fixings for all tenors, bank branch and ATM lists with server-side filters, the HKMA list of
+  reported bank scams and the scam alert feed, the Coin Cart schedule and the register of stored value facility licensees.
+- **hk-mortgage**: the best lending rate with its history.
+- **hk-facilities**: SmartPLAY booking availability (free sessions of badminton, basketball, volleyball and tennis
+  courts and turf soccer pitches for today and the next 7 days), and LCSD recreation and sports programmes with fee,
+  quota, places left and enrolment dates.
+- **hk-open-data**: quick reference for all of the above, and how to find a dataset that no skill covers through the
+  DATA.GOV.HK catalogue, with the warning that such a dataset is unverified.
+- `check_endpoints.py`: checks for all of the above.
+- `scripts/gen_journey_time.py`, `gen_ferry_routes.py`, `gen_weather_stations.py` and `gen_csdi_layers.py` generate
+  the new reference tables. `make tables` runs them, and the weekly endpoint check verifies the first three.
+
+### Changed
+
+- **hk-facilities** no longer says the data cannot show booking availability.
+- **hk-finance**: `hibor_overnight` in the daily liquidity figures is not the overnight HIBOR fixing; the field
+  description says so.
+- README: terms of the CSDI Portal, the Census and Statistics Department and the HKMA; ferry operators are credited
+  by name; disclaimers for tax, visa and facility information.
+- The endpoint check job may run for 30 minutes instead of 20.
+
 ## [1.1.0] - 2026-12-09
 
 ### Added

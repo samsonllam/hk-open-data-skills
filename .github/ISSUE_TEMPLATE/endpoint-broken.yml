@@ -10,19 +10,30 @@ body:
         - hk-weather
         - hk-air-quality
         - hk-transport
+        - hk-ferry
         - hk-airport
         - hk-border
+        - hk-immigration
         - hk-traffic
         - hk-parking
         - hk-geodata
+        - hk-nearby
+        - hk-amenities
+        - hk-recycling
+        - hk-schools
         - hk-hospital
         - hk-news
         - hk-prices
         - hk-housing
         - hk-finance
         - hk-mortgage
+        - hk-tax
+        - hk-statistics
+        - hk-jobs
         - hk-holidays
         - hk-facilities
+        - hk-events
+        - hk-hiking
         - hk-open-data
     validations:
       required: true

@@ -140,7 +140,7 @@ Icon numbers map to conditions:
 | 92 | Cool |
 | 93 | Cold |
 
-## Astronomical and Climate Data
+## Astronomical, Tide, Climate and Regional Data
 
 Base: `https://data.weather.gov.hk/weatherAPI/opendata/opendata.php`
 
@@ -148,11 +148,46 @@ Base: `https://data.weather.gov.hk/weatherAPI/opendata/opendata.php`
 |----------|------|-----------------|-----------------|
 | `SRS` | Sunrise, sun transit, sunset | `year`, `rformat=json` | `month`, `day` |
 | `MRS` | Moonrise, moon transit, moonset | `year`, `rformat=json` | `month`, `day` |
+| `HLT` | Predicted times and heights of high and low tides | `station`, `year`, `rformat=json` | `month`, `day` |
+| `HHOT` | Predicted hourly tide heights | `station`, `year`, `rformat=json` | `month`, `day`, `hour` |
+| `LHL` | Cloud-to-ground and cloud-to-cloud lightning count in the last clock hour | `lang`, `rformat=json` | |
+| `LTMV` | Latest 10-minute mean visibility | `lang`, `rformat=json` | |
 | `CLMTEMP` | Daily mean temperature | `station`, `rformat=json` | `year`, `month` |
 | `CLMMAXT` | Daily maximum temperature | `station`, `rformat=json` | `year`, `month` |
 | `CLMMINT` | Daily minimum temperature | `station`, `rformat=json` | `year`, `month` |
 
-`station=HKO` is the Observatory headquarters, with records from 1884.
+`station=HKO` is the Observatory headquarters, with records from 1884. Tide `station` codes
+(`QUB`, `TPK`, `TAO`…) are a different list: see the tide station table in `SKILL.md`.
+
+Without `rformat=json` these return CSV. A request with a missing or invalid parameter gets
+HTTP 200 and the text `Please include valid parameters in API request…`, not JSON and not an
+HTTP error.
+
+## Rainfall in the Past Hour by Station
+```
+https://data.weather.gov.hk/weatherAPI/opendata/hourlyRainfall.php?lang=en
+```
+Returns `{ obsTime, hourlyRainfall: [{ automaticWeatherStation, automaticWeatherStationID, value, unit }] }`.
+`value` is a whole number of millimetres as text, or `M` when the station is under maintenance.
+
+## CSV Files Outside the API
+
+These are static files refreshed on a schedule. They have no JSON form.
+
+| File | Data | Languages |
+|------|------|-----------|
+| `https://data.weather.gov.hk/weatherAPI/hko_data/regional-weather/latest_1min_temperature.csv` | Air temperature by station | add `_uc` or `_sc` before `.csv` |
+| `https://data.weather.gov.hk/weatherAPI/hko_data/regional-weather/latest_since_midnight_maxmin.csv` | Maximum and minimum since midnight by station | same |
+| `https://data.weather.gov.hk/weatherAPI/hko_data/regional-weather/latest_1min_humidity.csv` | Relative humidity by station | same |
+| `https://data.weather.gov.hk/weatherAPI/hko_data/regional-weather/latest_10min_wind.csv` | Wind direction, mean speed and gust by station | same |
+| `https://data.weather.gov.hk/weatherAPI/hko_data/regional-weather/recent10_10min_hkhi.csv` | Hong Kong Heat Index, last 10 minutes by station | same |
+| `https://data.weather.gov.hk/weatherAPI/hko_data/regional-weather/recent10_60min_wbgt.csv` | Wet Bulb Globe Temperature, last 10 minutes by station | same |
+| `https://data.weather.gov.hk/weatherAPI/hko_data/regional-weather/latest_15min_uvindex.csv` | 15-minute mean UV index, 7:00 a.m. to 6:00 p.m. | same |
+| `https://data.weather.gov.hk/weatherAPI/hko_data/tide/ALL_en.csv` | Latest measured tide height, Observatory stations | `ALL_tc.csv`, `ALL_sc.csv` |
+| `https://tide1.hydro.gov.hk/hotide/OpenData/All_en.csv` | Latest measured tide height, Marine Department stations | `All_tc.csv`, `All_sc.csv` |
+
+Column names, missing-value markers and the other parsing rules are in `SKILL.md`. Station names
+are in [stations.md](stations.md).
 
 ## Lunar Date
 ```
@@ -174,4 +209,4 @@ Returns the latest quick earthquake message: `{ lat, lon, mag, region, ptime, up
 ## Usage Notes
 - No API key required
 - No documented rate limits (be reasonable, cache responses)
-- Data updates roughly every 10–60 minutes depending on type
+- Data updates roughly every 10–60 minutes depending on type (the tide files every 5 or 10 minutes)
