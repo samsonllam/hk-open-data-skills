@@ -59,7 +59,7 @@ filter. An unknown id answers HTTP 404 with an HTML page. Replace `en-data` with
 `sc-data` for Chinese titles and names; the ids and URLs are the same.
 
 - `resources[].url` is the address to call. Pick by `format` (`JSON`, `CSV`, `XML`, `GeoJSON`, …)
-  and `inLanguage` (`en`, `zh-Hant`, `zh-Hans`)
+  and `inLanguage` (`en`, `zh-Hant`, `zh-Hans`; some datasets write `tc` and `sc`)
 - **Not every `url` can be called as it stands.** `is_api` `N` is a file. `is_api` `Y` is an API
   address: it can hold placeholders such as `{stop_id}` or need parameters that only the data
   dictionary explains. `format` `API` with a `portal.csdi.gov.hk/geoportal/` address is a web

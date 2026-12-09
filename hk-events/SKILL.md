@@ -139,7 +139,9 @@ to the user as it is for the time of day.
 
 - **One ID per hall**, not per building: the Cultural Centre has separate IDs for the Concert Hall,
   Grand Theatre, Studio Theatre and Piazza. To find everything in a building, match part of the
-  name (`Hong Kong Cultural Centre`, `文化中心`) and collect all matching IDs
+  name (`Hong Kong Cultural Centre`, `香港文化中心`) and collect all matching IDs. Use enough of the
+  name to be unique: `Cultural Centre` or `文化中心` alone also matches the East Kowloon Cultural
+  Centre 東九文化中心
 - The file lists only venues that have a programme in `events.xml` at the moment. A venue that
   is missing has nothing listed, it has not closed
 - `latitude` / `longitude` are decimal degrees and are empty for about a quarter of the venues
@@ -198,7 +200,7 @@ def val(chunk, tag):
 today = datetime.datetime.now(datetime.timezone(datetime.timedelta(hours=8))).date()   # Hong Kong date
 start = today if today.weekday() >= 5 else today + datetime.timedelta(5 - today.weekday())
 want = {(start + datetime.timedelta(n)).strftime('%Y%m%d') for n in range(7 - start.weekday())}   # this weekend
-place = 'cultural centre'    # part of a venue name, English or Chinese, lower case; '' for everywhere
+place = 'hong kong cultural centre'    # part of a venue name, English or Chinese, lower case; '' for everywhere
 
 venues = {i: val(b, 'venuee') + ' ' + val(b, 'venuec')
           for i, b in re.findall(r'<venue id="(\d+)">(.*?)</venue>', read('venues'), re.S)}

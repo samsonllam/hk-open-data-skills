@@ -291,7 +291,7 @@ body = sys.stdin.buffer.read().decode('utf-8-sig')
 markets = {}
 for chunk in re.findall(r'<Market>(.*?)</Market>', body, flags=re.S):
     r = {k: ' '.join(html.unescape(v).split()) for k, v in re.findall(r'<(\w+)>(.*?)</\1>', chunk, flags=re.S)}
-    if want.upper() in r['Market_e'] or want in r['Market_c']:
+    if want.upper() in (r['Market_e'] + ' ' + r['Address_e']).upper() or want in r['Market_c'] + r['Address_c']:
         markets.setdefault(r['Market_e'], {'info': r, 'stalls': []})['stalls'].append((r['Tenancy_Commodity_c'], r['Tenancy_Commodity_e'], int(r['nos_stall'])))
 for m in markets.values():
     r = m['info']
@@ -301,8 +301,12 @@ for m in markets.values():
 "
 ```
 
-`{MARKET_NAME}` is part of the English or Chinese name: `North Point`, `北角`. To find markets
-that have a commodity, test `r['Tenancy_Commodity_e']` instead and collect the market names.
+`{MARKET_NAME}` is part of the English or Chinese name or address: `North Point`, `北角`. The
+address is matched as well because a market is often named after its street, not its area:
+`北角` finds both 北角街市 and 渣華道街市 (Java Road Market, in North Point). For "which market
+near here sells fish", list every market that matches the area, or measure the distance from
+`Coordinate`, before answering. To find markets that have a commodity, test
+`r['Tenancy_Commodity_e']` instead and collect the market names.
 
 ### Edge Cases
 
@@ -313,7 +317,10 @@ that have a commodity, test `r['Tenancy_Commodity_e']` instead and collect the m
   `Food`; one market's rows start with a hyphen (`-Seawater Fish`, `-Live Poultry`). The
   specification does not define them. Match with a substring (`'Fish' in ...`, `'魚' in ...`)
   and show the name as given
-- A market without a row for a commodity has no stall of that type listed. A few markets in
+- A market without a row for a commodity has no stall of that type listed, but only when its
+  rows use the specific names. A market whose rows are the broad ones (`Wet Goods`, `Food`,
+  `Food Related Wet Goods`) may have fish or meat stalls inside them: say the file does not
+  break that market down, not that it has none. A few markets in
   the location file have no rows here at all: say there is no stall information, not that the
   market is empty
 - The file has no stall names, no prices and no vacancy figures

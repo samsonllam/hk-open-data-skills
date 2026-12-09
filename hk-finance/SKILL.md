@@ -70,7 +70,8 @@ curl -s "https://api.hkma.gov.hk/public/market-data-and-statistics/monthly-stati
 - **Monthly batches.** Like the exchange rates, this comes from the Monthly Statistical
   Bulletin: on 9 December 2026 the newest record was 30 November 2026. Always show `end_of_day`
 - For a fresher figure use the daily liquidity endpoint above, which reaches the previous
-  business day. Its `hibor_fixing_1m` is the same HKAB 1-month fixing as `ir_1m`. Its
+  business day. It has the 1-month fixing only: for the other tenors there is no fresher
+  source here. Its `hibor_fixing_1m` is the same HKAB 1-month fixing as `ir_1m`. Its
   `hibor_overnight` is **not** the HKAB overnight fixing and differs from `ir_overnight`
   (30 November 2026: `3.96` against `4.20214`)
 - No fixing on Saturdays, Sundays and public holidays: those dates have no record

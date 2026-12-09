@@ -141,7 +141,7 @@ Put a condition after `sorted(...)` to narrow the list (`for j in ...: if not (c
 | Civil service posts only | `j['iscs'] == 'Y'` |
 | Closing within 7 days | `stamp <= j['enddate'] <= {STAMP_PLUS_7_DAYS}` (same text format, so string comparison works) |
 | No working experience required | `j['expfrom'] == 0` |
-| No degree listed | `not any('Degree' in a for a in j['academic'])` |
+| No degree listed | `not any('Degree' in a or '學位' in a or '学位' in a for a in j['academic'])` (the three words cover the English, 繁體 and 简体 files). This is a first cut only: it keeps posts that ask for a `Professional Qualification` and drops posts that accept a degree as one of several options, so read `entreq` before answering |
 
 To show one post in full, print the fields of the record whose `jobid` matches. A record is 2 to
 12 KB of text.

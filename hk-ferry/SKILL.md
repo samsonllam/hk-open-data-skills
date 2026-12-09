@@ -103,14 +103,18 @@ for r in csv.DictReader(io.StringIO(sys.stdin.buffer.read().decode('utf-8-sig'))
     where = r.get('Direction') or r.get('From', '')
     if t is not None and runs(r.get('Service Date', '')) and where.startswith(FROM):
         out.append((t, where, r.get('Remark') or r.get('Remarks', '')))
-for t, where, remark in sorted(out):
-    print(f'{t // 60:02d}:{t % 60:02d}', 'gone' if t < now.hour * 60 + now.minute else 'next', where, 'remark', remark or '-')
+clock = now.hour * 60 + now.minute
+for t, where, remark in sorted(out, key=lambda o: (o[0] < 240, o)):   # sailings before 04:00 go last
+    label = 'after midnight' if t < 240 <= clock else 'gone' if t < clock else 'next'
+    print(f'{t // 60:02d}:{t % 60:02d}', label, where, 'remark', remark or '-')
 "
 ```
 
-For another date set `day = dt.date(YYYY, M, D)` and ignore `gone` / `next`. The output is sorted
-by clock time, so after-midnight sailings (`00:30`, `01:30`) come first although they are the last
-boats of the night. The same helper reads Sun Ferry's own timetable files.
+For another date set `day = dt.date(YYYY, M, D)` and ignore `gone` / `next`. Sailings before
+04:00 are printed last and labelled `after midnight`: they are the last boats of the night and
+have not gone yet. If you run the helper between midnight and 04:00, those rows are compared
+with the clock, and they belong to the day type of the day before: set `day` to yesterday for
+them. The same helper reads Sun Ferry's own timetable files.
 
 - **Columns**: most timetables have `Direction`, `Service Date`, `Service Hour`, `Remark`. Two
   name the time column `Timetable`; the Tai O file has `Service Date`, `Bound`, `From`, `Time`,
