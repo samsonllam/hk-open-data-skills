@@ -5,6 +5,8 @@ and versions follow the scheme in [CONTRIBUTING.md](CONTRIBUTING.md#releases).
 
 ## [Unreleased]
 
+## [1.3.0] - 2026-12-13
+
 ### Added
 
 - **hk-food-safety** (new skill): food alerts and allergy alerts from the Centre for Food Safety, with product,
