@@ -102,7 +102,7 @@ for r in csv.DictReader(io.StringIO(sys.stdin.buffer.read().decode('utf-8-sig'))
     t = minutes(r.get('Service Hour') or r.get('Timetable') or r.get('Time') or '')
     where = r.get('Direction') or r.get('From', '')
     if t is not None and runs(r.get('Service Date', '')) and where.startswith(FROM):
-        out.append((t, where, r.get('Remark') or r.get('Remarks', '')))
+        out.append((t, where, r.get('Remark') or r.get('Remarks') or r.get('remarks', '')))
 clock = now.hour * 60 + now.minute
 for t, where, remark in sorted(out, key=lambda o: (o[0] < 240, o)):   # sailings before 04:00 go last
     label = 'after midnight' if t < 240 <= clock else 'gone' if t < clock else 'next'
@@ -247,6 +247,9 @@ Some start with a byte order mark and some do not: always decode as `utf-8-sig`.
 - Timetable columns are `Direction`, `Service Date`, `Service Hour`, `Remark`, as in TD's files,
   with a few more day types (`Saturdays except public holidays`, `Saturdays Sundays and public
   holidays`)
+- The Mui Wo timetable was replaced on 11 Dec 2026 in another layout: the last column is named
+  `remarks` and is empty on every row, cells are quoted, and times are on a 24-hour clock with
+  the suffix kept (`00:30 a.m.`, `16:00 p.m.`). The helper above reads both layouts
 - **The `Remark` numbers have no published legend** (the specification link is dead) and are not
   TD's numbers: the same sailing can carry a different number in the two files. Do not explain them
 - Fare columns: `Passenger`, `Service Date`, `Ferry Type`, `Fare (HK$)`, `Remark` for Cheung Chau

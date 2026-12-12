@@ -1077,13 +1077,17 @@ def _():
     }
     for key, fare_header in fare_headers.items():
         header, rows = ferry_csv(SUNFERRY + f"timetable/SunFerry_{key}_timetable_eng.csv")
-        need(header == ["Direction", "Service Date", "Service Hour", "Remark"], f"{key} timetable header {header}")
+        # The Mui Wo file was replaced on 11 Dec 2026: last column "remarks", 24-hour times that keep the a.m./p.m. suffix.
+        need(header[:3] == ["Direction", "Service Date", "Service Hour"] and header[3:] in (["Remark"], ["remarks"]), f"{key} timetable header {header}")
         need(len(rows) >= 20, f"{key}: only {len(rows)} sailings")
         for r in rows:
             need(" to " in r["Direction"], f"{key}: direction {r['Direction']!r}")
             need(ferry_day_label_ok(r["Service Date"]), f"{key}: day type {r['Service Date']!r} is not covered by the skill's rule")
-            need(FERRY_TIME_RE.match(r["Service Hour"].lower()), f"{key}: time {r['Service Hour']!r}")
-            need(re.fullmatch(r"\d?", r["Remark"]), f"{key}: remark {r['Remark']!r}")
+            m = FERRY_TIME_RE.match(r["Service Hour"].lower())
+            need(m, f"{key}: time {r['Service Hour']!r}")
+            # A 24-hour figure is read correctly by the helper only while its suffix agrees with it (16:00 p.m., not 16:00 a.m.).
+            need(int(m[1]) <= 12 or (int(m[1]) < 24 and m[3] == "p"), f"{key}: time {r['Service Hour']!r} is not read by the skill's helper")
+            need(re.fullmatch(r"\d?", r[header[3]]), f"{key}: remark {r[header[3]]!r}")
         if key == "central_cheungchau":
             need({r["Direction"] for r in rows} == {"Central to Cheung Chau", "Cheung Chau to Central"}, "Cheung Chau directions changed")
         if key in ("central_muiwo", "northpoint_kowlooncity"):
@@ -1945,7 +1949,7 @@ def _():
         need(p["GmlID"] == f"{AFCD_TRAILS[1]}.{p['OBJECTID']}", f"GmlID {p['GmlID']!r} is not the layer name plus OBJECTID")
         tid = p["TRAIL_ID"]
         need(re.fullmatch(r"[a-z]+_\d+", tid or ""), f"TRAIL_ID {tid!r}")
-        need(p["TRAIL_NAME_EN"] == p["TRAIL_NAME_EN"].upper() and p["TRAIL_NAME_TC"], f"{tid}: English name is not in capitals, or no Chinese name")
+        need(p["TRAIL_NAME_EN"].strip() and p["TRAIL_NAME_TC"].strip(), f"{tid}: no English or Chinese name")
         need(isinstance(p["MEASURE_LEN"], str) and p["MEASURE_LEN"].isdigit(), f"{tid}: MEASURE_LEN {p['MEASURE_LEN']!r} is not a whole number in a string")
         lengths.append(int(p["MEASURE_LEN"]))
         need(p["DIFFICULTY_EN"] in TRAIL_DIFFICULTY and TRAIL_DIFFICULTY[p["DIFFICULTY_EN"]] == p["DIFFICULTY_TC"], f"{tid}: undocumented difficulty {p['DIFFICULTY_EN']!r} / {p['DIFFICULTY_TC']!r}")
@@ -1958,6 +1962,8 @@ def _():
         if tid.split("_")[0] in LONG_TRAILS:
             need(p["TRAIL_NAME_EN"] == LONG_TRAILS[tid.split("_")[0]][0], f"{tid} is named {p['TRAIL_NAME_EN']!r}")
     need(len({f["properties"]["TRAIL_ID"] for f in trails}) == len(trails), "TRAIL_ID is not unique")
+    capitals = sum(f["properties"]["TRAIL_NAME_EN"] == f["properties"]["TRAIL_NAME_EN"].upper() for f in trails)
+    need(capitals >= 0.9 * len(trails), f"only {capitals} of {len(trails)} English names are in capitals; the skill says nearly all are")
     for prefix, (name, count) in LONG_TRAILS.items():
         need(sorted(sections.get(prefix, [])) == list(range(1, count + 1)), f"{name}: sections {sorted(sections.get(prefix, []))}, the skill says 1 to {count}")
     # The specification says kilometres, the values are metres. A median under 500 would mean that changed.
