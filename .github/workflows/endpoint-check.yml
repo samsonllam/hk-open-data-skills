@@ -45,10 +45,15 @@ jobs:
           python3 scripts/gen_ferry_routes.py --check
           python3 scripts/gen_weather_stations.py --check
 
+      # --strict on the weekly and manual runs: a host that answers 403 or 5xx, or times out, on two
+      # tries a minute apart fails the job and opens the issue. Pull requests leave it off, so a
+      # provider's bad hour does not block a contributor.
       - name: Endpoints match the documentation
         id: endpoints
         continue-on-error: true
-        run: python3 scripts/check_endpoints.py --report report.md
+        env:
+          STRICT: ${{ github.event_name != 'pull_request' && '--strict' || '' }}
+        run: python3 scripts/check_endpoints.py $STRICT --report report.md
 
       - name: Add results to the job summary
         if: always()
@@ -71,7 +76,7 @@ jobs:
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           {
-            echo "The scheduled endpoint check found a difference between the live APIs and the skill docs."
+            echo "The scheduled endpoint check found a difference between the live APIs and the skill docs, or a host it could not reach on two tries."
             echo
             echo "- Station tables: ${{ steps.stations.outcome }} (fix with \`python3 scripts/gen_stations.py\`)"
             echo "- Other reference tables: ${{ steps.tables.outcome }} (fix with \`make tables\`)"

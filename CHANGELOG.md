@@ -5,6 +5,15 @@ and versions follow the scheme in [CONTRIBUTING.md](CONTRIBUTING.md#releases).
 
 ## [Unreleased]
 
+### Changed
+
+- The weekly and manually started endpoint check now runs with `--strict`: a host that answers 403, 429 or 5xx, or
+  times out, opens the drift issue. Before, such a host was only reported as `SKIP` and the run passed, so an API
+  that started refusing every request went unnoticed. `--strict` tries each unreachable check a second time after a
+  minute before counting it. Pull request runs are unchanged.
+- The README link to npmjs.com is no longer fetched by the check. It answers HTTP 403 to every script and was the
+  one permanent `SKIP`.
+
 ## [1.2.0] - 2026-12-09
 
 ### Added
