@@ -82,8 +82,8 @@ With `propertyName` the `geometry` object has a `type` and no `coordinates`.
   which had entries on every call in December 2026, but it is what a filter that matches nothing returns
 - The list also covers **mountain bike trails** (`TRAIL_ID` starting `mb_`), which are not in
   the hiking trails layer
-- Names are in mixed case here and in capitals in the hiking layer. Match on `TRAIL_ID`, or
-  compare names case-insensitively after removing `(partial)` / `(部分)`
+- Names are in mixed case here and mostly in capitals in the hiking layer. Match on `TRAIL_ID`,
+  or compare names case-insensitively after removing `(partial)` / `(部分)`
 - A closure usually covers part of a trail, even where the name does not say `(partial)`: Nam
   Chung Country Trail was listed with a closed line of about 1.7 km, and the trail is 5.5 km.
   `Shape_Length` gives the length of the closed part. The layer does not say which part in words
@@ -129,7 +129,7 @@ The same `FeatureCollection` shape. One feature is one trail, or one section of 
 | Field | Meaning |
 |-------|---------|
 | `TRAIL_ID` | Trail identification number: a prefix and a number, e.g. `mc_2`, `cty_25` |
-| `TRAIL_NAME_EN` / `TRAIL_NAME_TC` | Trail name. **English names are in capitals** |
+| `TRAIL_NAME_EN` / `TRAIL_NAME_TC` | Trail name. English names are in capitals, except a few newer entries in mixed case (`Luk Keng War Relics Trail`): **compare without regard to case** |
 | `SECTION_NO` | Section number, as a string. `1` to `12` on the four long-distance trails, `0` on every other trail |
 | `MEASURE_LEN` | Length **in metres**, as a string. See the note below |
 | `STARTpt_EN` / `STARTpt_TC` | Starting point, a place name |
@@ -205,7 +205,7 @@ want = '{TRAIL_NAME}'
 rows = []
 for f in json.load(sys.stdin)['features']:
     p = {k: v.strip() if isinstance(v, str) else v for k, v in f['properties'].items()}
-    if want.upper() in p['TRAIL_NAME_EN'] or want in p['TRAIL_NAME_TC']:
+    if want.upper() in p['TRAIL_NAME_EN'].upper() or want in p['TRAIL_NAME_TC']:
         rows.append(p)
 for p in sorted(rows, key=lambda p: (p['TRAIL_NAME_EN'], int(p['SECTION_NO']))):
     section = '' if p['SECTION_NO'] == '0' else ' 第' + p['SECTION_NO'] + '段'

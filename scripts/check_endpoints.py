@@ -4,7 +4,7 @@
     python3 scripts/check_endpoints.py                 # contract checks + every URL in the docs
     python3 scripts/check_endpoints.py --only hk-weather
     python3 scripts/check_endpoints.py --no-docs       # contract checks only
-    python3 scripts/check_endpoints.py --strict        # unreachable hosts also fail
+    python3 scripts/check_endpoints.py --strict        # hosts that stay unreachable also fail
     python3 scripts/check_endpoints.py --report out.md # write a markdown summary
 
 Outcomes:
@@ -12,7 +12,10 @@ Outcomes:
   FAIL  the API answered but not as documented, or the host/path no longer exists
   SKIP  the host could not be reached from here (timeout, 403, 5xx); not a doc bug
 
-Exit code is 1 when anything FAILs (or SKIPs with --strict). Standard library only.
+Exit code is 1 when anything FAILs. With --strict every SKIP is tried once more after a
+pause, and a check that is still unreachable also makes the exit code 1. The scheduled CI
+run uses --strict: a host that starts refusing every request would otherwise never be
+noticed. Standard library only.
 """
 from __future__ import annotations
 
@@ -1074,13 +1077,17 @@ def _():
     }
     for key, fare_header in fare_headers.items():
         header, rows = ferry_csv(SUNFERRY + f"timetable/SunFerry_{key}_timetable_eng.csv")
-        need(header == ["Direction", "Service Date", "Service Hour", "Remark"], f"{key} timetable header {header}")
+        # The Mui Wo file was replaced on 11 Dec 2026: last column "remarks", 24-hour times that keep the a.m./p.m. suffix.
+        need(header[:3] == ["Direction", "Service Date", "Service Hour"] and header[3:] in (["Remark"], ["remarks"]), f"{key} timetable header {header}")
         need(len(rows) >= 20, f"{key}: only {len(rows)} sailings")
         for r in rows:
             need(" to " in r["Direction"], f"{key}: direction {r['Direction']!r}")
             need(ferry_day_label_ok(r["Service Date"]), f"{key}: day type {r['Service Date']!r} is not covered by the skill's rule")
-            need(FERRY_TIME_RE.match(r["Service Hour"].lower()), f"{key}: time {r['Service Hour']!r}")
-            need(re.fullmatch(r"\d?", r["Remark"]), f"{key}: remark {r['Remark']!r}")
+            m = FERRY_TIME_RE.match(r["Service Hour"].lower())
+            need(m, f"{key}: time {r['Service Hour']!r}")
+            # A 24-hour figure is read correctly by the helper only while its suffix agrees with it (16:00 p.m., not 16:00 a.m.).
+            need(int(m[1]) <= 12 or (int(m[1]) < 24 and m[3] == "p"), f"{key}: time {r['Service Hour']!r} is not read by the skill's helper")
+            need(re.fullmatch(r"\d?", r[header[3]]), f"{key}: remark {r[header[3]]!r}")
         if key == "central_cheungchau":
             need({r["Direction"] for r in rows} == {"Central to Cheung Chau", "Cheung Chau to Central"}, "Cheung Chau directions changed")
         if key in ("central_muiwo", "northpoint_kowlooncity"):
@@ -1942,7 +1949,7 @@ def _():
         need(p["GmlID"] == f"{AFCD_TRAILS[1]}.{p['OBJECTID']}", f"GmlID {p['GmlID']!r} is not the layer name plus OBJECTID")
         tid = p["TRAIL_ID"]
         need(re.fullmatch(r"[a-z]+_\d+", tid or ""), f"TRAIL_ID {tid!r}")
-        need(p["TRAIL_NAME_EN"] == p["TRAIL_NAME_EN"].upper() and p["TRAIL_NAME_TC"], f"{tid}: English name is not in capitals, or no Chinese name")
+        need(p["TRAIL_NAME_EN"].strip() and p["TRAIL_NAME_TC"].strip(), f"{tid}: no English or Chinese name")
         need(isinstance(p["MEASURE_LEN"], str) and p["MEASURE_LEN"].isdigit(), f"{tid}: MEASURE_LEN {p['MEASURE_LEN']!r} is not a whole number in a string")
         lengths.append(int(p["MEASURE_LEN"]))
         need(p["DIFFICULTY_EN"] in TRAIL_DIFFICULTY and TRAIL_DIFFICULTY[p["DIFFICULTY_EN"]] == p["DIFFICULTY_TC"], f"{tid}: undocumented difficulty {p['DIFFICULTY_EN']!r} / {p['DIFFICULTY_TC']!r}")
@@ -1955,6 +1962,8 @@ def _():
         if tid.split("_")[0] in LONG_TRAILS:
             need(p["TRAIL_NAME_EN"] == LONG_TRAILS[tid.split("_")[0]][0], f"{tid} is named {p['TRAIL_NAME_EN']!r}")
     need(len({f["properties"]["TRAIL_ID"] for f in trails}) == len(trails), "TRAIL_ID is not unique")
+    capitals = sum(f["properties"]["TRAIL_NAME_EN"] == f["properties"]["TRAIL_NAME_EN"].upper() for f in trails)
+    need(capitals >= 0.9 * len(trails), f"only {capitals} of {len(trails)} English names are in capitals; the skill says nearly all are")
     for prefix, (name, count) in LONG_TRAILS.items():
         need(sorted(sections.get(prefix, [])) == list(range(1, count + 1)), f"{name}: sections {sorted(sections.get(prefix, []))}, the skill says 1 to {count}")
     # The specification says kilometres, the values are metres. A median under 500 would mean that changed.
@@ -3291,14 +3300,17 @@ def _():
 URL_RE = re.compile(r"https?://[^\s)\"'`<>|\\]+")
 # Links to this project itself (badges, issue forms) say nothing about the data providers.
 SELF_LINKS = ("https://github.com/samsonllam/hk-open-data-skills",)
+# Not a data provider, and it answers HTTP 403 to every script: checking it can only ever SKIP.
+BLOCKS_SCRIPTS = ("https://www.npmjs.com/",)
+STRICT_RETRY_PAUSE = 60  # seconds before --strict tries the unreachable checks again
 
 
 def doc_urls() -> dict[str, list[str]]:
     """Every fetchable URL in the markdown files -> the files that mention it.
 
     Skipped: templates (`{STOP_ID}`), shell substitutions (`$(date ...)`), links to
-    this repository, and API base paths, i.e. URLs that are only a prefix of a
-    longer URL in the docs.
+    this repository, links to sites that refuse scripts (BLOCKS_SCRIPTS), and API base
+    paths, i.e. URLs that are only a prefix of a longer URL in the docs.
     """
     seen: dict[str, list[str]] = {}
     for path in sorted(ROOT.rglob("*.md")):
@@ -3310,7 +3322,7 @@ def doc_urls() -> dict[str, list[str]]:
     for url, files in seen.items():
         if any(c in url for c in "{}$") or url.endswith(("...", "…")):
             continue
-        if url.startswith(SELF_LINKS):
+        if url.startswith(SELF_LINKS + BLOCKS_SCRIPTS):
             continue
         if any(other != url and other.startswith(url) for other in seen):
             continue
@@ -3334,7 +3346,7 @@ def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("--only", metavar="SKILL", help="run the contract checks of one skill only")
     ap.add_argument("--no-docs", action="store_true", help="skip fetching every URL found in the markdown files")
-    ap.add_argument("--strict", action="store_true", help="treat unreachable hosts as failures")
+    ap.add_argument("--strict", action="store_true", help="try unreachable checks once more, then treat them as failures")
     ap.add_argument("--report", metavar="FILE", help="write a markdown summary to FILE")
     args = ap.parse_args()
 
@@ -3348,19 +3360,30 @@ def main() -> int:
 
     with ThreadPoolExecutor(max_workers=4) as pool:
         results = list(pool.map(lambda j: run_one(*j), jobs))
+        again = [i for i, r in enumerate(results) if r[0] == "SKIP"] if args.strict else []
+        if again:  # a second look after a pause: one bad minute at a provider is not an outage
+            print(f"{len(again)} unreachable, trying again in {STRICT_RETRY_PAUSE} s", flush=True)
+            time.sleep(STRICT_RETRY_PAUSE)
+            for i, result in zip(again, pool.map(lambda i: run_one(*jobs[i]), again)):
+                results[i] = result
 
     order = {"FAIL": 0, "SKIP": 1, "PASS": 2}
     for status, skill, name, detail in sorted(results, key=lambda r: (order[r[0]], r[1], r[2])):
         print(f"{status}  {skill:14} {name}" + (f"\n      {detail}" if detail else ""))
     counts = {s: sum(r[0] == s for r in results) for s in order}
     print(f"\n{counts['PASS']} passed, {counts['FAIL']} failed, {counts['SKIP']} skipped (unreachable)")
+    if args.strict and counts["SKIP"]:
+        print("--strict: the skipped checks were unreachable twice and count as failures")
 
     if args.report:
         lines = [f"Endpoint check on {dt.date.today()}: {counts['PASS']} passed, {counts['FAIL']} failed, {counts['SKIP']} skipped.", ""]
+        titles = {"FAIL": "FAIL", "SKIP": "SKIP"}
+        if args.strict:
+            titles["SKIP"] = "SKIP (unreachable twice; the docs may be right, but nothing was checked)"
         for status in ("FAIL", "SKIP"):
             rows = [r for r in results if r[0] == status]
             if rows:
-                lines += [f"### {status}", ""] + [f"- **{r[1]}** — {r[2]}: `{r[3]}`" for r in rows] + [""]
+                lines += [f"### {titles[status]}", ""] + [f"- **{r[1]}** — {r[2]}: `{r[3]}`" for r in rows] + [""]
         lines.append("Run `python3 scripts/check_endpoints.py` locally to reproduce.")
         Path(args.report).write_text("\n".join(lines) + "\n", encoding="utf-8")
 

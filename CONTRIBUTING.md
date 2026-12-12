@@ -48,6 +48,10 @@ CI also runs `claude plugin validate .` on the plugin manifests; with Claude Cod
 - `SKIP` — the host could not be reached from your network. Some Hong Kong services
   rate-limit or block overseas addresses; a `SKIP` is not a documentation bug
 
+With `--strict` each `SKIP` is tried once more after a minute, and one that is still
+unreachable fails the run. The weekly CI run uses it, so a provider that starts refusing
+every request opens a drift issue; pull request runs do not.
+
 To try a skill locally with Claude Code, link it into your skills directory:
 
 ```bash
