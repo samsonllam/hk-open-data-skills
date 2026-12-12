@@ -4239,8 +4239,9 @@ def cfs_alert_rows(body: str, lang: str, where: str) -> list[tuple[str, str]]:
         when = dt.datetime(int(pub[12:16]), CFS_MONTHS.index(pub[8:11]) + 1, int(pub[5:7]), hour, minute, second) + dt.timedelta(hours=8)
         days.append(when)
         midnight += pub.endswith("16:00:00 GMT")
-        doubled = link.startswith("http://www.cfs.gov.hkhttp")  # documented oddity: drop everything before the last "http"
-        link = link[link.rfind("http"):]
+        start = link.rfind("http")  # documented oddity: the site address written in front of the real link; drop it
+        doubled = link[:start] == "http://www.cfs.gov.hk"
+        link = link[start:]
         alert = re.fullmatch(rf"http://www\.cfs\.gov\.hk/{lang}/whatsnew/whatsnew_fa/(\d{{4}})_\d+\.html", link)
         press = re.fullmatch(rf"https?://www\.cfs\.gov\.hk/{lang}/press/(\d{{8}})_\d+\.html", link)
         if alert:
