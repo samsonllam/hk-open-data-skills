@@ -22,6 +22,7 @@ from __future__ import annotations
 import argparse
 import csv
 import datetime as dt
+import hashlib
 import io
 import json
 import re
@@ -3294,6 +3295,994 @@ def _():
     stamp = first(d["timestamps"], "timestamps")
     snap = fetch_json(f"https://api.data.gov.hk/v1/historical-archive/get-file?url={target}&time={stamp}")
     has_keys(snap, ["waitTime"], "archived snapshot")
+
+
+# --------------------------------------------------------------------------- traffic: roadworks, cameras, speed camera housings
+RW_FILE = "https://resource.data.one.gov.hk/td/roadworks-location/get_all_the_roadworks."
+RW_REFERENCE = ROOT / "hk-traffic" / "references" / "roadworks.md"
+RW_TEXT = ["datasource", "workstype", "district", "roadname", "locdesc", "bound", "lane", "remark", "worksstatus", "disclaimer"]
+RW_KEYS = ["roadworks_id", "starttime", "endtime", "latitude", "longitude", "lastupdatetime"] + [f + s for f in RW_TEXT for s in ("", "_tc", "_sc")]
+RW_STATUS = {"In Progress": ("進行中", "进行中"), "Under Preparation": ("預備中", "预备中")}  # the only values in the specification
+RW_STAMP = "%Y-%m-%d %H:%M"
+
+
+def rw_row(r, where: str, listed: str) -> tuple[dt.datetime, dt.datetime]:
+    """Check one roadworks row against what hk-traffic documents; returns its works period."""
+    has_keys(r, RW_KEYS, where)
+    need(isinstance(r["roadworks_id"], str) and r["roadworks_id"].isdigit(), f"{where}: roadworks_id {r['roadworks_id']!r} is not a string of digits")
+    where = f"roadworks {r['roadworks_id']}"
+    for key in RW_KEYS[6:]:  # district was null once; every other text field has always been a string
+        need(isinstance(r[key], str) or (r[key] is None and key.startswith("district")), f"{where}: {key} is {r[key]!r}")
+    need(r["worksstatus"] in RW_STATUS, f"{where}: undocumented worksstatus {r['worksstatus']!r}")
+    need((r["worksstatus_tc"], r["worksstatus_sc"]) == RW_STATUS[r["worksstatus"]],
+         f"{where}: worksstatus_tc/_sc {r['worksstatus_tc']!r} {r['worksstatus_sc']!r}")
+    for key in ("starttime", "endtime"):
+        need(re.fullmatch(r"\d{4}-\d\d-\d\d \d\d:\d\d", r[key]), f"{where}: {key} {r[key]!r} is not YYYY-MM-DD HH:MM")
+    need(re.fullmatch(r"\d{4}-\d\d-\d\d \d\d:\d\d:\d\d", r["lastupdatetime"]), f"{where}: lastupdatetime {r['lastupdatetime']!r}")
+    start, end = (dt.datetime.strptime(r[k], RW_STAMP) for k in ("starttime", "endtime"))
+    need(start < end, f"{where}: endtime {r['endtime']} is not after starttime {r['starttime']}")
+    need(isinstance(r["latitude"], float) and isinstance(r["longitude"], float) and in_hong_kong(r["latitude"], r["longitude"]),
+         f"{where}: position {r['latitude']!r}, {r['longitude']!r} is not a WGS84 point in Hong Kong")
+    need(r["roadname"] and r["locdesc"], f"{where}: roadname or locdesc is empty; the skill matches a road against them")
+    for key in ("workstype", "lane"):  # the value tables in the reference file
+        need(not r[key] or f"`{r[key]}`" in listed, f"{where}: {key} {r[key]!r} is not listed in hk-traffic/references/roadworks.md")
+        need(r[key + "_tc"] in listed, f"{where}: {key}_tc {r[key + '_tc']!r} is not listed in hk-traffic/references/roadworks.md")
+    need(r["workstype"], f"{where}: workstype is empty")
+    return start, end
+
+
+@check("hk-traffic", "roadworks list")
+def _():
+    listed = RW_REFERENCE.read_text(encoding="utf-8")
+    rows = fetch_json(RW_FILE + "json")
+    need(isinstance(rows, list), f"the roadworks file is no longer a plain list: {type(rows).__name__}")  # [] is normal
+    now = dt.datetime.now(HKT).replace(tzinfo=None)
+    slack = dt.timedelta(minutes=30)
+    for i, r in enumerate(rows):
+        start, end = rw_row(r, f"row {i}", listed)
+        where = f"roadworks {r['roadworks_id']} ({r['worksstatus']}, {r['starttime']} to {r['endtime']})"
+        # The skill reads the status as the planned period: listed at most 12 hours ahead, In Progress from starttime, gone after endtime.
+        if r["worksstatus"] == "Under Preparation":
+            need(now - slack <= start <= now + dt.timedelta(hours=12) + slack, f"{where} does not start within 12 hours of {now:%Y-%m-%d %H:%M}")
+        else:
+            need(start <= now + slack, f"{where} is In Progress before its starttime at {now:%Y-%m-%d %H:%M}")
+        need(now <= end + 2 * slack, f"{where} is still listed after its endtime at {now:%Y-%m-%d %H:%M}")
+    geo = fetch_json(RW_FILE + "geojson")
+    need(geo.get("type") == "FeatureCollection" and isinstance(geo.get("features"), list), f"the GeoJSON file is not a FeatureCollection: {sorted(geo)}")
+    for f in geo["features"]:
+        has_keys(f, ["geometry", "properties"], "GeoJSON feature")
+        rw_row(f["properties"], "GeoJSON feature", listed)
+        need(f["geometry"] == {"type": "Point", "coordinates": [f["properties"]["longitude"], f["properties"]["latitude"]]},
+             f"GeoJSON geometry {f['geometry']} is not the Point [longitude, latitude] of its properties")
+    # The live list is often empty or short, and the skill sends agents to the archive: one copy a day, a few days can be missing.
+    target = urllib.parse.quote(RW_FILE + "json", safe="")
+    versions = fetch_json(f"https://api.data.gov.hk/v1/historical-archive/list-file-versions?url={target}"
+                          f"&start={HK_TODAY - dt.timedelta(days=7):%Y%m%d}&end={HK_TODAY - dt.timedelta(days=1):%Y%m%d}")
+    stamps = versions.get("timestamps")
+    need(isinstance(stamps, list) and stamps, "the archive has no copy of the roadworks file for the past week")
+    need(len(stamps) <= 14, f"{len(stamps)} archived copies in 7 days; hk-traffic says about one a day")
+    old = fetch_json(f"https://api.data.gov.hk/v1/historical-archive/get-file?url={target}&time={stamps[-1]}")
+    need(isinstance(old, list), "the archived roadworks copy is not a list")
+    for i, r in enumerate(old):
+        rw_row(r, f"archived {stamps[-1]} row {i}", listed)
+
+
+TDCAM_LIST = "https://static.data.gov.hk/td/traffic-snapshot-images/code/Traffic_Camera_Locations_{}.{}"
+TDCAM_IMAGE = "https://tdcctv.data.one.gov.hk/{}.JPG"
+TDCAM_LAYER = "td_rcd_1638952287148_39267"
+TDCAM_REFERENCE = ROOT / "hk-traffic" / "references" / "traffic-cameras.md"
+TDCAM_TAGS = ["key", "region", "district", "description", "easting", "northing", "latitude", "longitude", "url"]
+TDCAM_REGIONS = {"En": {"Hong Kong Island", "Kowloon", "New Territories"}, "Tc": {"香港島", "九龍", "新界"}, "Sc": {"香港岛", "九龙", "新界"}}
+
+
+def tdcam_list(lang: str) -> list[dict[str, str]]:
+    """The camera list of one language, read the way hk-traffic does: UTF-8 XML matched as text."""
+    url = TDCAM_LIST.format(lang, "xml")
+    raw = fetch(url)
+    need(raw.startswith(b"<?xml") and 200_000 < len(raw) < 1_000_000,
+         f"{url}: {len(raw)} bytes starting {raw[:8]!r}; the skill says UTF-8 without a BOM, about 400 KB")
+    body = raw.decode("utf-8")
+    need("<image-list>" in body, f"{url}: root element is not <image-list>")
+    rows = []
+    for chunk in xml_items(body, "image"):
+        row = {t: xml_value(chunk, t) for t in TDCAM_TAGS}
+        need(all(row.values()), f"{url}: camera {row.get('key')} has no {[t for t in TDCAM_TAGS if not row[t]]}")
+        rows.append(row)
+    need(600 < len(rows) < 1600, f"{url}: {len(rows)} cameras; the skill says about a thousand")
+    return rows
+
+
+def tdcam_get(url: str):
+    """Body and response headers of one picture. fetch() only returns the body."""
+    req = urllib.request.Request(url, headers={"User-Agent": UA, "Accept": "*/*"})
+    try:
+        with urllib.request.urlopen(req, timeout=TIMEOUT) as resp:
+            return resp.read(), resp.headers
+    except urllib.error.HTTPError as e:
+        if e.code in (400, 404, 410):
+            raise Broken(f"HTTP {e.code}") from e
+        raise Unreachable(f"HTTP {e.code}") from e
+    except (urllib.error.URLError, TimeoutError, socket.timeout, ConnectionError, OSError) as e:
+        raise Unreachable(repr(e)) from e
+
+
+def tdcam_size(body: bytes):
+    """(width, height) of a JPEG or GIF, None for anything else."""
+    if body[:4] == b"GIF8":
+        return int.from_bytes(body[6:8], "little"), int.from_bytes(body[8:10], "little")
+    i = 2
+    while body[:2] == b"\xff\xd8" and i + 9 < len(body) and body[i] == 0xFF:
+        marker, length = body[i + 1], int.from_bytes(body[i + 2:i + 4], "big")
+        if 0xC0 <= marker <= 0xCF and marker not in (0xC4, 0xC8, 0xCC):  # a start-of-frame segment
+            return int.from_bytes(body[i + 7:i + 9], "big"), int.from_bytes(body[i + 5:i + 7], "big")
+        i += 2 + length
+    return None
+
+
+@check("hk-traffic", "traffic camera list")
+def _():
+    lists = {lang: tdcam_list(lang) for lang in ("En", "Tc", "Sc")}
+    keys = [r["key"] for r in lists["En"]]
+    need(len(set(keys)) == len(keys), "a camera key appears twice in the list")
+    wrong_url = 0
+    for lang, rows in lists.items():
+        need([r["key"] for r in rows] == keys, f"the {lang} list does not hold the same cameras in the same order as the En list")
+        for r in rows:
+            where = f"{lang} camera {r['key']}"
+            need(re.fullmatch(r"[A-Z0-9]+", r["key"]), f"{where}: key is not upper-case letters and digits")
+            need(f"[{r['key']}]" in r["description"], f"{where}: description {r['description']!r} does not carry the key in square brackets")
+            need(r["region"] in TDCAM_REGIONS[lang], f"{where}: undocumented region {r['region']!r}")
+            need(lang == "En" or r["district"].endswith("區" if lang == "Tc" else "区"), f"{where}: district {r['district']!r}")
+            need(in_hong_kong(r["latitude"], r["longitude"]), f"{where}: position {r['latitude']}, {r['longitude']} outside Hong Kong")
+            need(r["easting"].isdigit() and r["northing"].isdigit(), f"{where}: easting/northing {r['easting']!r} {r['northing']!r}")
+            linked = re.fullmatch(re.escape(TDCAM_IMAGE.format("@")).replace("@", "([A-Z0-9]+)"), r["url"])
+            need(linked and linked.group(1) in keys, f"{where}: url {r['url']!r} is not the picture of a listed camera")
+            wrong_url += lang == "En" and linked.group(1) != r["key"]
+    # The skill builds the link from the key because a couple of url values point at another camera. More than a few would be a new pattern.
+    need(wrong_url <= 5, f"{wrong_url} cameras have a url that names another camera; the skill says two")
+    need(any("&amp;" in r["district"] for r in lists["En"]), "no &amp; left in the English list; the skill unescapes it")
+    # The CSV variant, as the reference file describes it.
+    raw = fetch(TDCAM_LIST.format("En", "csv"))
+    need(raw.startswith(b"\xff\xfe\xff\xfe"), f"the camera CSV starts {raw[:6]!r}, not with two UTF-16 byte order marks")
+    table = list(csv.reader(io.StringIO(raw.decode("utf-16").lstrip("\ufeff")), delimiter="\t"))
+    need(table[0] == TDCAM_TAGS, f"camera CSV header is {table[0]}")
+    need([row[0] for row in table[1:]] == keys, "the camera CSV does not hold the same cameras as the XML")
+    need(table[1][4].endswith(".0"), f"easting in the CSV is {table[1][4]!r}; the reference says it has a .0")
+    # The CSDI copy: sub-layers 0, 1 and 2, key in key_, and it may lag the list by a few cameras.
+    for layer in ("0", "1", "2"):
+        fields = {f["name"] for f in csdi_layer(TDCAM_LAYER, layer).get("fields") or []}
+        need({"key_", "region", "district", "description", "url"} <= fields, f"CSDI camera layer {layer} has fields {sorted(fields)}")
+    count = csdi_count(TDCAM_LAYER, where="1=1")
+    need(abs(count - len(keys)) <= 50, f"the CSDI camera layer has {count} rows against {len(keys)} in the list")
+
+
+@check("hk-traffic", "traffic camera pictures")
+def _():
+    cards = set(re.findall(r'`"([0-9A-F]{32})"`', TDCAM_REFERENCE.read_text(encoding="utf-8")))
+    need(len(cards) == 2, f"expected the two No Service ETag values in hk-traffic/references/traffic-cameras.md, found {len(cards)}")
+    keys = [r["key"] for r in tdcam_list("En")]
+    newest = None
+    for key in keys[::len(keys) // 8][:8]:
+        body, headers = tdcam_get(TDCAM_IMAGE.format(key))
+        where = f"picture {key}.JPG"
+        need((headers.get("Content-Type") or "").startswith("image/jpeg"), f"{where}: Content-Type {headers.get('Content-Type')!r}")
+        digest = hashlib.md5(body).hexdigest().upper()
+        need((headers.get("ETag") or "").strip('W/"') == digest, f"{where}: ETag {headers.get('ETag')!r} is not the MD5 of the body")
+        need(tdcam_size(body) == (320, 240), f"{where}: size {tdcam_size(body)}, starts {body[:4]!r}; the skill says 320 x 240")
+        if body[:4] == b"GIF8":  # a real picture is a JPEG; the GIF is one of the two No Service cards
+            need(digest in cards, f"{where}: a GIF that is not the documented No Service card (ETag {digest}, {len(body)} bytes)")
+        else:
+            need(2_000 < len(body) < 300_000, f"{where}: {len(body)} bytes")
+        try:
+            written = dt.datetime.strptime(headers.get("Last-Modified") or "", "%a, %d %b %Y %H:%M:%S GMT")
+        except ValueError:
+            raise Broken(f"{where}: Last-Modified {headers.get('Last-Modified')!r}") from None
+        newest = max(newest or written, written)
+    age = dt.datetime.now(dt.timezone.utc).replace(tzinfo=None) - newest
+    need(dt.timedelta(minutes=-5) < age < dt.timedelta(minutes=30), f"the newest of 8 pictures was written {age} ago; the skill says every minute or two")
+    for bad in ("NOSUCHCAMERA", keys[0].lower()):  # the skill says unknown and lower-case names answer HTTP 404
+        try:
+            fetch(TDCAM_IMAGE.format(bad), retries=0)
+        except Broken as e:
+            need(str(e) == "HTTP 404", f"{bad}.JPG answered {e}, not HTTP 404")
+        else:
+            raise Broken(f"{bad}.JPG now returns a picture; the skill says HTTP 404")
+
+
+SEC_CSV = "https://www.td.gov.hk/datagovhk_td/locations-of-sec/resources/locations_of_sec.csv"
+SEC_LAYER = "td_rcd_1671693428549_89372"
+SEC_COLUMNS = ["No.", "Sites (English)", "Sites (Traditional Chinese)", "Sites (Simplified Chinese)", "Remarks"]
+SEC_POPUP = ["SEC_ID", "SITE_DESC_ENG", "SITE_DESC_CHI", "SITE_DESC_SCHI", "REMARKS", "CRE_DATE", "LAST_UPD_DATE", "X_COOR", "Y_COOR"]
+
+
+def sec_popup(feature, where: str) -> dict[str, str]:
+    """The attributes of one housing, which the CSDI layer keeps as an HTML table in PopupInfo."""
+    has_keys(feature.get("properties"), ["PopupInfo"], where)
+    site = dict(re.findall(r"<th>(\w+)</th>\s*<td>(.*?)</td>", feature["properties"]["PopupInfo"] or "", flags=re.S))
+    has_keys(site, SEC_POPUP, f"{where} PopupInfo")
+    geometry = feature.get("geometry") or {}
+    need(geometry.get("type") == "Point" and lon_lat_in_hk(*geometry["coordinates"][:2]), f"{where}: geometry {geometry} is not a point in Hong Kong")
+    return site
+
+
+@check("hk-traffic", "speed camera housings: CSV and CSDI layer")
+def _():
+    raw = fetch(SEC_CSV)
+    need(raw.startswith(b"\xef\xbb\xbf"), f"the CSV starts {raw[:4]!r}; the skill says UTF-8 with a byte order mark")
+    table = list(csv.reader(io.StringIO(raw.decode("utf-8-sig"))))
+    need(table[0] == SEC_COLUMNS, f"CSV header is {table[0]}")
+    rows = table[1:]
+    need(80 < len(rows) < 400, f"{len(rows)} rows; the skill says about 160")
+    need([r[0] for r in rows] == [str(n) for n in range(1, len(rows) + 1)], "No. no longer runs from 1 without gaps")
+    for r in rows:
+        need(len(r) == 5 and r[1].strip() and r[2].strip() and r[3].strip(), f"site {r[0]}: a description is missing: {r}")
+        need(r[1] == r[1].upper(), f"site {r[0]}: English text is not upper case: {r[1]!r}")
+        need(r[4] == "", f"site {r[0]} now has a remark, {r[4]!r}: document what remarks say")
+    need(any("L/P" in r[1] and "燈柱" in r[2] for r in rows), "no row has L/P in English with 燈柱 in Chinese; the skill explains L/P that way")
+    # The CSDI layer gives the coordinates. The skill says SEC_ID is the CSV's No. with the same text.
+    layer = csdi_query(SEC_LAYER, where="1=1", outFields="PopupInfo")
+    need(not layer.get("exceededTransferLimit"), "the CSDI layer no longer returns every housing in one call")
+    english = {r[0]: r[1].strip() for r in rows}
+    sites = {}
+    for f in layer.get("features") or []:
+        site = sec_popup(f, "CSDI housing")
+        sites[site["SEC_ID"]] = site
+        need(re.fullmatch(r"\d{8}", site["CRE_DATE"]) and re.fullmatch(r"\d{8}", site["LAST_UPD_DATE"]),
+             f"housing {site['SEC_ID']}: dates {site['CRE_DATE']!r} {site['LAST_UPD_DATE']!r}")
+    both = set(sites) & set(english)
+    need(len(both) >= 0.9 * max(len(sites), len(english)), f"the CSV has {len(english)} sites and the layer {len(sites)}, only {len(both)} share a number")
+    differ = [n for n in both if sites[n]["SITE_DESC_ENG"].strip() != english[n]]
+    need(len(differ) <= 0.1 * len(both), f"{len(differ)} sites read differently in the CSV and the layer, e.g. No. {differ[:3]}")
+    # The two queries in the reference file: housings near a point, and on a road by name.
+    near = csdi_query(SEC_LAYER, **csdi_near(*MONG_KOK_XY, 1500), outFields="PopupInfo")
+    need(isinstance(near.get("features"), list), "the distance query has no features list")
+    for f in near["features"]:
+        sec_popup(f, "housing near Mong Kok")
+        away = csdi_metres(f["geometry"]["coordinates"], MONG_KOK_XY)
+        need(away < 1600, f"a housing {away:.0f} m away came back for distance=1500")
+    road = csdi_query(SEC_LAYER, where="PopupInfo LIKE '%TOLO HIGHWAY%'", outFields="PopupInfo")
+    in_csv = sum("TOLO HIGHWAY" in text for text in english.values())
+    found = road.get("features") or []
+    need(in_csv and abs(len(found) - in_csv) <= 2, f"the LIKE query found {len(found)} Tolo Highway housings, the CSV has {in_csv}")
+    for f in found:
+        need("TOLO HIGHWAY" in sec_popup(f, "Tolo Highway housing")["SITE_DESC_ENG"], "the LIKE query returned a housing on another road")
+
+
+# --------------------------------------------------------------------------- housing: courts and shopping centres; finance: money service operators
+HA_COURT_KEYS = ["estate_name", "district_name", "region_name", "map_latitude", "map_longitude", "sold_under", "year_of_completion",
+                 "type_of_block", "no_of_blocks", "name_of_block", "no_of_flats", "gross_floor_area_of_flt", "saleable_area_of_flats",
+                 "initial_sale_price", "owners_corporation", "reg_management_office", "property_management", "carpark_management",
+                 "court_website", "further_information"]
+HA_SHOP_KEYS = ["estate_name", "district_name", "region_name", "map_latitude", "map_longitude", "year_of_completion", "no_of_floor",
+                "total_lettable_area", "property_management", "carpark_management", "shopping_centre_website", "further_information"]
+HA_FACTORY_KEYS = ["estate_name", "district_name", "region_name", "map_latitude", "map_longitude", "type_of_estate", "year_of_completion",
+                   "no_of_blocks", "name_of_block", "no_of_rental_flats", "storey", "factory_estate_office", "property_management",
+                   "carpark_management", "flatted_factories_website"]
+HA_REGIONS = {"en": {"Hong Kong Island", "Kowloon", "New Territories"}, "tc": {"香港島", "九龍", "新界"}}
+HA_AREA_RANGE = r"\d+(\.\d+)? - \d+(\.\d+)?"
+
+
+def ha_rows(dataset: str, keys: list[str]) -> dict[str, list[dict]]:
+    """The three language versions of one Housing Authority list, checked for the points every list shares."""
+    out = {"en": fetch_json(HA_PSI + dataset)["data"]}
+    for lang in ("tc", "sc"):
+        out[lang] = fetch_json(HA_PSI + f"{dataset}/{lang}/json")["data"]
+        need(len(out[lang]) == len(out["en"]), f"{dataset}: {lang} has {len(out[lang])} rows, en has {len(out['en'])}")
+    for lang, rows in out.items():
+        for i, r in enumerate(rows):
+            need(set(r) == set(keys), f"{dataset} {lang}: keys changed: {sorted(set(r) ^ set(keys))}")
+            need(all(isinstance(v, str) for v in r.values()), f"{dataset} {lang}: a value is no longer a string: {r['estate_name']}")
+            need(in_hong_kong(r["map_latitude"], r["map_longitude"]), f"{dataset}: {r['estate_name']} at {r['map_latitude']},{r['map_longitude']}")
+            need((r["map_latitude"], r["map_longitude"]) == (out["en"][i]["map_latitude"], out["en"][i]["map_longitude"]),
+                 f"{dataset}: row {i} of {lang} is not the same place as row {i} of en; the languages no longer line up")
+            need(not any("," in v for v in r.values()), f"{dataset} {lang}: {r['estate_name']} has a comma; hk-housing says the export removes them")
+    need(rejected(HA_PSI + f"{dataset}/xx/json"), f"{dataset}: an unknown language code was not rejected with HTTP 400")
+    need(fetch(HA_PSI + f"{dataset}/en/csv").decode("utf-8-sig").startswith("estate_name,"), f"{dataset}: /en/csv no longer starts with the key names")
+    need(b"<estate_name>" in fetch(HA_PSI + f"{dataset}/en/xml")[:400] or not out["en"], f"{dataset}: /en/xml no longer holds the rows as XML")
+    return out
+
+
+@check("hk-housing", "HOS, PSPS and GSH courts")
+def _():
+    rows = ha_rows("hos-courts", HA_COURT_KEYS)
+    en, tc = rows["en"], rows["tc"]
+    need(len(en) > 100, f"only {len(en)} courts")
+    need(len({c["estate_name"] for c in en}) == len(en), "a court now has more than one row; hk-housing says one row per court")
+    for c in en:
+        name = c["estate_name"]
+        need(c["region_name"] in HA_REGIONS["en"], f"{name}: undocumented region_name {c['region_name']!r}")
+        need(c["owners_corporation"] in ("Formed", "Not Yet Formed"), f"{name}: undocumented owners_corporation {c['owners_corporation']!r}")
+        need(c["no_of_blocks"].isdigit(), f"{name}: no_of_blocks {c['no_of_blocks']!r}")
+        # Same conversions as the recipes in hk-housing/SKILL.md.
+        need(c["no_of_flats"].replace(" ", "").isdigit(), f"{name}: no_of_flats {c['no_of_flats']!r}")
+        price = re.fullmatch(r"(\d+) - (\d+)", c["initial_sale_price"])
+        need(price and 10000 < int(price.group(1)) <= int(price.group(2)), f"{name}: initial_sale_price {c['initial_sale_price']!r}")
+        need(re.fullmatch(HA_AREA_RANGE, c["saleable_area_of_flats"]), f"{name}: saleable_area_of_flats {c['saleable_area_of_flats']!r}")
+        need(c["gross_floor_area_of_flt"] == "-" or re.fullmatch(HA_AREA_RANGE, c["gross_floor_area_of_flt"]),
+             f"{name}: gross_floor_area_of_flt {c['gross_floor_area_of_flt']!r}")
+        need(re.search(r"(19|20)\d\d", c["year_of_completion"]), f"{name}: year_of_completion {c['year_of_completion']!r} has no year")
+        need(c["court_website"] in ("-", "", "N/A"), f"{name}: court_website now holds {c['court_website']!r}; hk-housing says no row has an address")
+        need(c["sold_under"].strip(), f"{name}: sold_under is empty")
+    need(any(c["gross_floor_area_of_flt"] == "-" for c in en), "no court has '-' as gross floor area any more")
+    need(any(" " in c["no_of_flats"] for c in en) and any(re.fullmatch(r"\d{4,}", c["no_of_flats"]) for c in en),
+         "no_of_flats is no longer written both with and without a space as thousands separator")
+    need(any(not c["year_of_completion"].isdigit() for c in en), "every year_of_completion is one year now")
+    need(any(re.fullmatch(r"\d+[A-D](  \d+[A-D])+", c["sold_under"]) for c in en), "no sold_under lists several phases like '20A  21A'")
+    need("Sha Tin" in {c["district_name"] for c in en} and "沙田" in {c["district_name"] for c in tc}, "district names are no longer 'Sha Tin' / '沙田'")
+    need({c["region_name"] for c in tc} <= HA_REGIONS["tc"], f"Chinese region_name values: {sorted({c['region_name'] for c in tc})}")
+    need({c["owners_corporation"] for c in tc} <= {"已成立", "未成立"}, "Chinese owners_corporation values changed")
+    # How the skill tells PSPS and GSH courts from the rest.
+    psps = [i for i, c in enumerate(en) if "Private Sector" in c["type_of_block"] or "PSPS" in c["type_of_block"]]
+    need(len(psps) > 10 and all("私人" in tc[i]["type_of_block"] for i in psps),
+         "PSPS courts are no longer marked in type_of_block (en 'Private Sector' or 'PSPS', tc '私人')")
+    green_en = {i for i, c in enumerate(en) if "Green Form" in c["sold_under"]}
+    green_tc = {i for i, c in enumerate(tc) if "綠" in c["sold_under"]}
+    need(green_tc and green_en <= green_tc, f"'綠' in the Chinese sold_under misses GSH rows that 'Green Form' finds: {sorted(green_en - green_tc)}")
+    need(not set(psps) & green_tc, "a court is marked both PSPS and GSH")
+    found = [c for c in tc if "天頌" in c["estate_name"]]
+    need(len(found) == 1 and found[0]["district_name"] == "元朗" and found[0]["year_of_completion"] == "1999",
+         f"the example court 天頌苑 no longer reads as in hk-housing: {found}")
+    need(fetch(HA_PSI + "hos-court").strip() == b"", "a wrong dataset name no longer returns an empty body")
+
+
+@check("hk-housing", "Housing Authority shopping centres and flatted factories")
+def _():
+    rows = ha_rows("shopping-centres", HA_SHOP_KEYS)
+    en, tc = rows["en"], rows["tc"]
+    need(10 < len(en) < 200, f"{len(en)} shopping centres; hk-housing says a few dozen")
+    for s in en:
+        need(s["region_name"] in HA_REGIONS["en"], f"{s['estate_name']}: undocumented region_name {s['region_name']!r}")
+        need(re.fullmatch(r"(19|20)\d\d", s["year_of_completion"]), f"{s['estate_name']}: year_of_completion {s['year_of_completion']!r}")
+        need(s["shopping_centre_website"] == "", f"{s['estate_name']}: shopping_centre_website now holds {s['shopping_centre_website']!r}")
+        need(re.search(r"\d", s["total_lettable_area"]) and s["no_of_floor"] and s["property_management"], f"{s['estate_name']}: a value is empty")
+    need(any(not re.fullmatch(r"[\d.]+", s["total_lettable_area"]) for s in en), "total_lettable_area is a plain number on every row now")
+    with_carpark = [s for s in en if s["carpark_management"] not in ("", "-")]
+    need(with_carpark and len(with_carpark) < len(en), "carpark_management no longer tells centres with an operator from those without")
+    need("觀塘" in {s["district_name"] for s in tc}, "the Chinese district_name is no longer like '觀塘'")
+    need({s["region_name"] for s in tc} <= HA_REGIONS["tc"], f"Chinese region_name values: {sorted({s['region_name'] for s in tc})}")
+    # The list may shrink to nothing when the last factory estate is cleared: only the shape is promised.
+    for f in ha_rows("flatted-factory", HA_FACTORY_KEYS)["en"]:
+        need(f["no_of_rental_flats"].isdigit(), f"{f['estate_name']}: no_of_rental_flats {f['no_of_rental_flats']!r} is not a plain number")
+
+
+MSO_CSV = "https://eservices.customs.gov.hk/MSOS/wsrh/003s1?"
+MSO_CSDI = "customs_rcd_1635473247018_94930"
+MSO_COLUMNS = ["Name of Licensee (English)", "Name of Licensee (Chinese)", "Branch Name (English)", "Branch Name (Chinese)",
+               "Address (English only)", "Address Type (English)", "Address Type (Chinese)", "As at (Date)"]
+# The third value is in the data dictionary and in an archived copy, not in the live file of December 2026.
+MSO_ADDRESS_TYPES = {"Specified Premises": "指明處所", "Correspondence Address": "通訊地址", "Temporary Premises": "臨時處所"}
+MSO_DATE = r"(\d\d)/(\d\d)/(\d{4})"
+
+
+def mso_csv(query: str) -> list[list[str]]:
+    body = fetch(MSO_CSV + query)
+    need(body.startswith(b"\xef\xbb\xbf"), f"{query}: the file no longer starts with a byte order mark: {body[:60]!r}")
+    return list(csv.reader(io.StringIO(body.decode("utf-8-sig"))))
+
+
+def mso_norm(text: str) -> str:
+    """The name matching of the lookup recipe in hk-finance/SKILL.md."""
+    words = re.sub(r"[^0-9A-Z一-鿿]+", " ", text.upper()).split()
+    return " ".join(w for w in words if w not in ("LIMITED", "LTD", "COMPANY", "CO"))
+
+
+@check("hk-finance", "licensed money service operators (CSV register)")
+def _():
+    table = mso_csv("request_locale=en&format=csv")
+    need(table[0] == MSO_COLUMNS, f"columns changed: {table[0]}")
+    rows = table[1:]
+    need(len(rows) > 200 and all(len(r) == 8 for r in rows), f"{len(rows)} rows, or a row without 8 columns")
+    listed = (ROOT / "hk-finance" / "SKILL.md").read_text(encoding="utf-8")
+    for en, tc in sorted({(r[5], r[6]) for r in rows}):
+        need(MSO_ADDRESS_TYPES.get(en) == tc, f"undocumented address type {en!r} / {tc!r}")
+    for en, tc in MSO_ADDRESS_TYPES.items():
+        need(f"| `{en}` | `{tc}` |" in listed, f"address type {en} / {tc} is not in the table of hk-finance/SKILL.md")
+    dates = {r[7] for r in rows}
+    need(len(dates) == 1 and re.fullmatch(MSO_DATE, rows[0][7]), f"As at (Date) is not one DD/MM/YYYY value: {sorted(dates)[:3]}")
+    d, m, y = (int(x) for x in re.fullmatch(MSO_DATE, rows[0][7]).groups())
+    age = (HK_TODAY - dt.date(y, m, d)).days
+    need(0 <= age <= 10, f"the register is as at {rows[0][7]}, {age} days ago; hk-finance says it is updated daily")
+    names = [r[0] for r in rows]
+    need(all(n and n == n.upper() for n in names) and all(r[4] and r[4] == r[4].upper() for r in rows), "a name or address is empty or not in capitals")
+    need(names == sorted(names), "the rows are no longer sorted by licensee name")
+    endings = sum(r[4].rstrip(" .").endswith(("HONG KONG", "KOWLOON", "NEW TERRITORIES")) for r in rows)
+    need(endings > len(rows) * 0.97, f"only {endings} of {len(rows)} addresses end in HONG KONG, KOWLOON or NEW TERRITORIES")
+    by_licensee: dict[str, list[list[str]]] = {}
+    for r in rows:
+        by_licensee.setdefault(r[0], []).append(r)
+    need(max(len(v) for v in by_licensee.values()) > 5, "no licensee has several rows; hk-finance says one row per address")
+    for name, own in by_licensee.items():
+        if any(r[5] == "Correspondence Address" for r in own):
+            need(len(own) == 1, f"{name}: a correspondence address row next to other rows; hk-finance says it is one or the other")
+            need(own[0][2] == "" and own[0][3] == "", f"{name}: a correspondence address row with a branch name")
+    no_chinese = sum(r[1] == "" for r in rows) / len(rows)
+    need(0.1 < no_chinese < 0.6, f"{no_chinese:.0%} of rows have no Chinese licensee name; hk-finance says about a third")
+    need(any(" TRADING AS " in n for n in names) and any(re.search(r"\bLTD\b", n) for n in names) and any("LIMITED" in n for n in names),
+         "names are no longer written with TRADING AS, LIMITED and LTD")
+    # The lookup recipe: a shop name finds its row whatever the case and the spelling of Limited.
+    shop = next(r for r in rows if r[3] and "LIMITED" in r[0])
+    for needle in (shop[3], shop[0].lower().replace("limited", "Ltd.")):
+        need(any(mso_norm(needle) in mso_norm(v) for r in rows if r is shop for v in r[:4]), f"the lookup recipe does not find {needle!r}")
+    need(not any(mso_norm("no such money changer 0000") in mso_norm(v) for r in rows for v in r[:4]), "the lookup recipe matches a name that is not there")
+    # Other request_locale and format values.
+    zh = mso_csv("request_locale=zh_TW&format=csv")
+    need(zh[0] != MSO_COLUMNS and re.search(r"[一-鿿]", zh[0][0]), f"zh_TW column headings are not Chinese: {zh[0]}")
+    need(all(re.fullmatch(r"\d{4}年\d{1,2}月\d{1,2}日", r[7]) for r in zh[1:]), f"zh_TW date format: {zh[1][7]!r}")
+    if zh[1][7] == f"{y}年{m}月{d}日":  # not while the daily update is running between the two requests
+        need([r[:7] for r in zh[1:]] == [r[:7] for r in rows], "the zh_TW file no longer holds the same rows as the English one")
+    need(mso_csv("request_locale=zh_CN&format=csv")[0] == zh[0], "zh_CN no longer returns the zh_TW file")
+    need(mso_csv("request_locale=xx&format=csv")[0] == MSO_COLUMNS, "an unknown request_locale no longer returns the English file")
+    need(b"Name of Licensee" not in fetch(MSO_CSV + "request_locale=en&format=json")[:300], "format=json now returns data; document it")
+
+
+@check("hk-finance", "money service operators on the CSDI Portal")
+def _():
+    fields = ["Name_of_Licensee_English", "Name_of_Licensee_Chinese", "Branch_Name_English", "Branch_Name_Chinese", "Address_English_only",
+              "Address_Type_English", "Address_Type_Chinese", "As_at_Date", "latitude", "longitude"]
+    has = {f["name"] for f in csdi_layer(MSO_CSDI)["fields"]}
+    need(set(fields) <= has, f"layer fields changed: missing {sorted(set(fields) - has)}")
+    everything = csdi_query(MSO_CSDI, "json", where="1=1", outFields=",".join(fields), returnGeometry="false")
+    need(not everything.get("exceededTransferLimit"), "the layer no longer fits in one response")
+    rows = [f["attributes"] for f in everything["features"]]
+    in_csv = len(mso_csv("request_locale=en&format=csv")) - 1
+    need(abs(len(rows) - in_csv) <= max(20, in_csv // 20), f"the layer has {len(rows)} rows, the CSV {in_csv}; hk-finance says they are the same rows")
+    for r in rows:
+        need(MSO_ADDRESS_TYPES.get(r["Address_Type_English"]) == r["Address_Type_Chinese"], f"undocumented address type {r['Address_Type_English']!r}")
+        need(re.fullmatch(MSO_DATE, r["As_at_Date"]), f"As_at_Date {r['As_at_Date']!r}")
+        need(isinstance(r["latitude"], (int, float)) and isinstance(r["longitude"], (int, float)), f"coordinates are not numbers: {r['Address_English_only']}")
+        need(r["Name_of_Licensee_English"] and "" not in r.values(), f"an empty string where hk-finance says null: {r}")
+    need(any(r["Branch_Name_Chinese"] is None for r in rows), "no null Branch_Name_Chinese any more")
+    need(sum(in_hong_kong(r["latitude"], r["longitude"]) for r in rows) > len(rows) * 0.99, "many coordinates are outside Hong Kong")
+    points: dict[tuple, int] = {}
+    for r in rows:
+        points[(r["latitude"], r["longitude"])] = points.get((r["latitude"], r["longitude"]), 0) + 1
+    shared = sum(n for n in points.values() if n > 1) / len(rows)
+    need(0.2 < shared < 0.8, f"{shared:.0%} of rows share a point with another row; hk-finance says about half")
+    # The query of the skill: licensed premises within 300 m of Mong Kok.
+    near = csdi_query(MSO_CSDI, where="Address_Type_English<>'Correspondence Address'", outFields=",".join(fields[:5] + ["As_at_Date"]),
+                      **csdi_near(*MONG_KOK_XY, 300))["features"]
+    need(near, "no licensed premises within 300 m of Mong Kok")
+    for f in near:
+        need(csdi_metres(f["geometry"]["coordinates"], MONG_KOK_XY) < 320, f"a result is outside the 300 m radius: {f['properties']['Address_English_only']}")
+        need(set(f["properties"]) == set(fields[:5] + ["As_at_Date"]), f"outFields did not limit the properties: {sorted(f['properties'])}")
+    need(csdi_count(MSO_CSDI, where="Name_of_Licensee_English LIKE '%LIMITED%'") > 100, "LIKE '%LIMITED%' no longer finds the company names")
+    need(csdi_count(MSO_CSDI, where="Name_of_Licensee_English LIKE '%limited%'") == 0, "LIKE is no longer case-sensitive; update hk-finance")
+    bad = fetch_json(CSDI_REST.format(MSO_CSDI, 0) + "/query?f=json&where=NoSuchField%3D1")
+    need("error" in bad, "a bad where clause no longer returns an error object")
+
+
+# --------------------------------------------------------------------------- heat stress at work warning (hk-weather)
+HSWW = HKO + "hsww.php?lang={}"
+HSWW_KEYS = ["desc", "warningLevel", "actionCode", "effectiveTime", "issueTime"]
+HSWW_LEVELS = {"AMBER", "RED", "BLACK"}  # from the Labour Department / HKO data dictionary; none seen live
+
+
+def hsww_state(lang: str):
+    """None when no warning is reported, else (warningLevel, actionCode, effectiveTime) after checking the documented shape."""
+    d = fetch_json(HSWW.format(lang))
+    need(isinstance(d, dict) and set(d) <= {"hsww"}, f"hsww {lang}: expected {{}} or a single 'hsww' object, got {str(d)[:120]}")
+    if not d:
+        return None
+    w = d["hsww"]
+    has_keys(w, HSWW_KEYS, f"hsww {lang}")
+    need(w["actionCode"] in ("ISSUE", "CANCEL"), f"hsww {lang}: undocumented actionCode {w['actionCode']!r}")
+    need(w["warningLevel"] in HSWW_LEVELS or (w["actionCode"] == "CANCEL" and w["warningLevel"] == ""),
+         f"hsww {lang}: undocumented warningLevel {w['warningLevel']!r} with actionCode {w['actionCode']!r}")
+    need(isinstance(w["desc"], str) and w["desc"].strip(), f"hsww {lang}: desc is not a non-empty string")
+    for key in ("effectiveTime", "issueTime"):
+        need(re.fullmatch(HK_ISO_RE, str(w[key])), f"hsww {lang}: {key} is not ISO 8601 with +08:00: {w[key]!r}")
+    return w["warningLevel"], w["actionCode"], w["effectiveTime"]
+
+
+@check("hk-weather", "heat stress at work warning (hsww.php)")
+def _():
+    for attempt in range(2):  # a warning can be issued between two of the calls: look twice before failing
+        states = [hsww_state(lang) for lang in ("en", "tc", "sc")]
+        if len(set(states)) == 1:
+            break
+    need(len(set(states)) == 1, f"hsww: the en, tc and sc responses disagree: {states}")
+    # an unknown lang is documented as answered (in English) with HTTP 200, not as an error
+    need(isinstance(fetch_json(HSWW.format("xx")), dict), "hsww with an unknown lang no longer returns a JSON object")
+    # the skill says this warning is not one of the Observatory's warnsum entries
+    summary = fetch_json(HKO + "weather.php?dataType=warnsum&lang=en")
+    need(isinstance(summary, dict), "warnsum is not an object")
+    for key, item in summary.items():
+        need("HSWW" not in key.upper() and "heat stress" not in str(item.get("name", "")).lower(),
+             f"warnsum now carries the Heat Stress at Work Warning under {key!r}: the skill says it does not")
+
+
+# --------------------------------------------------------------------------- beach water quality (hk-facilities)
+BEACH_RSS = "https://cd.epic.epd.gov.hk/beachpsi/{}/beach2.rss"
+BEACH_REF = ROOT / "hk-facilities" / "references" / "beach-water-quality.md"
+BEACH_ITEM_TAGS = ["title", "link", "description", "pubDate", "guid"]
+BEACH_TITLE = {
+    "en": (r"(.+?) water quality was rated as (.+)", "en"),
+    "tc": (r"(.+?)的水質被評為(.+)", "zh"),
+    "sc": (r"(.+?)的水质被评为(.+)", "zh_cn"),
+}
+BEACH_GRADE = {"Good(Grade 1)", "Fair(Grade 2)", "Poor(Grade 3)", "Very Poor(Grade 4)", "Good(Not graded in winter months)"}
+BEACH_PUBDATE = "%a, %d %b %Y %H:%M:%S"  # no zone in the feed; Hong Kong time
+
+
+def beach_feed(lang: str) -> tuple[str, list[dict]]:
+    """Channel text and one dict per item of the EPD beach grading feed, after checking the documented layout."""
+    body = fetch_text(BEACH_RSS.format(lang))
+    if "<rss" not in body:
+        # the documented failure mode: an HTML error page with HTTP 200. The feed itself has not changed
+        raise Unreachable(f"beach feed {lang}: the host returned an error page instead of the feed: {body[:80]!r}")
+    chunks = xml_items(body, "item")
+    need(chunks, f"beach feed {lang}: no <item> at all (every copy of 2026 listed at least the six winter beaches)")
+    pattern, link_lang = BEACH_TITLE[lang]
+    items = []
+    for chunk in chunks:
+        row = {tag: xml_value(chunk, tag) for tag in BEACH_ITEM_TAGS}
+        need(all(row.values()), f"beach feed {lang}: an item lacks one of {BEACH_ITEM_TAGS}: {chunk[:120]!r}")
+        m = re.fullmatch(pattern, row["title"])
+        need(m, f"beach feed {lang}: title is not '<beach> ... <rating>': {row['title']!r}")
+        row["name"], row["rating"] = m.groups()
+        link = re.fullmatch(r"https://cd\.epic\.epd\.gov\.hk/EPICDI/beach/gradingreport/(\w+)/\?lang=(\w+)", row["link"])
+        need(link and link.group(2) == link_lang, f"beach feed {lang}: link is not .../gradingreport/<CODE>/?lang={link_lang}: {row['link']!r}")
+        row["code"] = link.group(1)
+        items.append(row)
+    return body.split("<item>")[0], items
+
+
+@check("hk-facilities", "EPD beach water quality grading (RSS)")
+def _():
+    reference = BEACH_REF.read_text(encoding="utf-8")
+    skill = (ROOT / "hk-facilities" / "SKILL.md").read_text(encoding="utf-8")
+    channel, en = beach_feed("en")
+    need(xml_value(channel, "language") == "en-us", "beach feed en: channel language is no longer en-us")
+    stamp = xml_value(channel, "pubDate")
+    try:
+        built = dt.datetime.strptime(stamp or "", BEACH_PUBDATE)
+    except ValueError:
+        raise Broken(f"beach feed: channel pubDate is not like 'Fri, 11 Dec 2026 14:41:07' (no zone): {stamp!r}") from None
+    now = dt.datetime.now(HKT).replace(tzinfo=None)
+    need(now - dt.timedelta(days=45) < built < now + dt.timedelta(minutes=30),
+         f"beach feed: pubDate {stamp!r} is not a recent Hong Kong time (now {now:%Y-%m-%d %H:%M})")
+    lcsd = {f["properties"]["NAME_EN"] for f in fetch_json(LCSD.format("beaches"))["features"]}
+    for row in en:
+        need(row["pubDate"] == stamp, f"beach feed: item pubDate {row['pubDate']!r} differs from the channel's {stamp!r}; the skill says it is one build time")
+        need(row["rating"] in BEACH_GRADE, f"beach feed: undocumented rating {row['rating']!r} for {row['name']!r}")
+        need(f"`{row['rating']}`" in skill, f"beach rating {row['rating']!r} is not listed in hk-facilities/SKILL.md")
+        need(f"| `{row['code']}` | {row['name'].strip()} |" in reference,
+             f"beach {row['code']} {row['name']!r} is not in references/beach-water-quality.md: a new beach or a renamed one")
+        need(row["name"].strip() in lcsd or row["code"] == "DB",
+             f"beach name {row['name']!r} no longer equals a NAME_EN of the LCSD beaches file; the skill gives that as the matching rule")
+        cells = re.findall(r"<td[^>]*>(.*?)</td>", row["description"].replace("&lt;", "<").replace("&gt;", ">"))
+        need(len(cells) == 10, f"beach {row['code']}: description is no longer a table of 10 cells: {row['description'][:160]!r}")
+        northing, lat, easting, lon = cells[3], cells[5], cells[7], cells[9]
+        need(re.fullmatch(r"8\d{5}\.\d", northing) and re.fullmatch(r"8\d{5}\.\d", easting), f"beach {row['code']}: grid position {northing!r}, {easting!r}")
+        dms = [re.findall(r"\d+", value) for value in (lat, lon)]
+        need(all(len(parts) == 3 for parts in dms), f"beach {row['code']}: latitude/longitude are not three numbers each: {lat!r}, {lon!r}")
+        lat_deg, lon_deg = (int(d) + int(m) / 60 + int(s) / 3600 for d, m, s in dms)
+        need(in_hong_kong(lat_deg, lon_deg), f"beach {row['code']}: {lat!r}, {lon!r} is not in Hong Kong")
+    need(len({row["code"] for row in en}) == len(en), "beach feed: a beach code appears twice")
+    for lang, expected in (("tc", "zh-tw"), ("sc", "zh-cn")):
+        other_channel, other = beach_feed(lang)
+        need(xml_value(other_channel, "language") == expected, f"beach feed {lang}: channel language is not {expected}")
+        if xml_value(other_channel, "pubDate") != stamp:
+            continue  # rebuilt between the two calls: the lists may differ for a moment
+        need([row["code"] for row in other] == [row["code"] for row in en], f"beach feed {lang}: beach codes do not line up with the English feed")
+        for row in other:
+            need(f"`{row['rating']}`" in reference, f"beach feed {lang}: rating {row['rating']!r} is not in references/beach-water-quality.md")
+            if lang == "tc":
+                need(f"| `{row['code']}` | " in reference and f"| {row['name']} |" in reference,
+                     f"beach feed tc: {row['code']} {row['name']!r} is not in the reference table")
+    need("Invalid Access" in fetch_text(BEACH_RSS.format("xx")),
+         "a wrong language in the beach feed path no longer returns 'Invalid Access / Page Not Found !'")
+
+
+# --------------------------------------------------------------------------- library computers (hk-facilities)
+HKPL_PC = "https://sls.hkpl.gov.hk/api/cfm-admin-service/open-api/library/selectLibraryPageInfoForPSI?"
+HKPL_KEYS = ["libraryCode", "libraryDisplayName", "district", "address", "telephone", "email", "isOpen", "lastUpdateDate", "sessionList"]
+HKPL_STAMP = "%Y-%m-%d %H:%M:%S"  # Hong Kong time, no zone
+
+
+def hkpl_time(value, where: str) -> dt.datetime:
+    try:
+        return dt.datetime.strptime(value, HKPL_STAMP)
+    except (TypeError, ValueError):
+        raise Broken(f"{where} is not 'YYYY-MM-DD hh:mm:ss': {value!r}") from None
+
+
+@check("hk-facilities", "public library computer workstations (availability by session)")
+def _():
+    libraries = fetch_json(HKPL_PC + "language=en-US&sizePerPage=9999")
+    need(isinstance(libraries, list) and len(libraries) > 30,
+         f"sizePerPage=9999 should return every library (more than one page of 30): {str(libraries)[:120]}")
+    codes = [lib.get("libraryCode") for lib in libraries]
+    need(len(set(codes)) == len(codes) and "HKCL" in codes, "library codes repeat, or HKCL (used in the skill's example) is gone")
+    now = dt.datetime.now(HKT).replace(tzinfo=None)
+    for lib in libraries:
+        code = lib.get("libraryCode")
+        has_keys(lib, HKPL_KEYS, f"library {code}")
+        need(isinstance(lib["isOpen"], bool), f"library {code}: isOpen is not a boolean: {lib['isOpen']!r}")
+        built = hkpl_time(lib["lastUpdateDate"], f"library {code}: lastUpdateDate")
+        need(abs(now - built) < dt.timedelta(hours=2),
+             f"library {code}: lastUpdateDate {lib['lastUpdateDate']} is not Hong Kong time near now ({now:%Y-%m-%d %H:%M})")
+        need(isinstance(lib["sessionList"], list) and len(lib["sessionList"]) <= 2,
+             f"library {code}: sessionList is not a list of at most two sessions: {str(lib['sessionList'])[:160]}")
+        previous = None
+        for session in lib["sessionList"]:
+            has_keys(session, ["sessionStart", "sessionEnd", "workstationGroup"], f"library {code}: session")
+            start = hkpl_time(session["sessionStart"], f"library {code}: sessionStart")
+            end = hkpl_time(session["sessionEnd"], f"library {code}: sessionEnd")
+            need(start < end and end - start <= dt.timedelta(hours=1),
+                 f"library {code}: session {session['sessionStart']} to {session['sessionEnd']} is not at most one hour")
+            need(previous is None or start >= previous, f"library {code}: sessions are not in time order")
+            need(start.date() == built.date(), f"library {code}: session {session['sessionStart']} is not on the day of lastUpdateDate {lib['lastUpdateDate']}")
+            previous = end
+            need(isinstance(session["workstationGroup"], list), f"library {code}: workstationGroup is not a list")
+            for group in session["workstationGroup"]:
+                has_keys(group, ["groupId", "groupName", "availableWktNumber"], f"library {code}: workstation group")
+                free = group["availableWktNumber"]
+                need(isinstance(free, int) and not isinstance(free, bool) and free >= 0,
+                     f"library {code}: availableWktNumber is not a count: {free!r}")
+        if code == "MKL":  # the test entry the skill tells agents to skip
+            need((lib["libraryDisplayName"] or "").strip() == "Mock Library", f"MKL is no longer the 'Mock Library' test entry: {lib['libraryDisplayName']!r}")
+
+    first_page = fetch_json(HKPL_PC + "language=en-US")
+    need([lib["libraryCode"] for lib in first_page] == codes[:30], "without sizePerPage the API no longer returns just the first 30 libraries")
+    one = fetch_json(HKPL_PC + "language=en-US&sizePerPage=9999&libraryCode=HKCL")
+    need(len(one) == 1 and one[0]["libraryCode"] == "HKCL" and "Central Library" in (one[0]["libraryDisplayName"] or ""),
+         f"libraryCode=HKCL: {str(one)[:160]}")
+    need(fetch_json(HKPL_PC + "language=en-US&sizePerPage=9999&libraryCode=NOSUCH") == [], "an unknown libraryCode no longer returns []")
+
+    chinese = fetch_json(HKPL_PC + "sizePerPage=9999&libraryCode=HKCL")
+    need(len(chinese) == 1 and chinese[0]["libraryDisplayName"] == "香港中央圖書館",
+         f"without language the answer is no longer Traditional Chinese: {str(chinese)[:160]}")
+    for lang in ("zh-HK", "zh-CN"):
+        other = fetch_json(HKPL_PC + f"language={lang}&sizePerPage=9999")
+        need(len(other) == len(codes) and all(lib["libraryDisplayName"] for lib in other), f"language={lang}: libraries or names are missing")
+    wrong = fetch_json(HKPL_PC + "language=en&sizePerPage=9999&libraryCode=HKCL")
+    need(len(wrong) == 1 and wrong[0]["libraryDisplayName"] is None and wrong[0]["address"] is None,
+         f"an unsupported language value no longer returns null names: {str(wrong)[:160]}")
+
+
+# --------------------------------------------------------------------------- hospital: family medicine clinic quota
+FMC_QUOTA = "https://www.ha.org.hk/pas_gopc/pas_gopc_avg_quota_pdf/g0_9uo7a_p-{}.json"
+FMC_CATALOGUE = "https://data.gov.hk/en-data/api/3/action/package_show?id=hospital-hadata-fmc-quota"
+FMC_LIST = "https://www.ha.org.hk/opendata/facility-fmc.json"
+# The page hk-hospital links to shows this content in a frame.
+FMC_BOOKING_PAGE = "https://www.ha.org.hk/visitor/ha_view_content.asp?Parent_ID=10042&Content_ID=10052&Dimension=100&Lang=ENG&Ver=HTML&Change_Page=1"
+FMC_DAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]
+FMC_KEYS = ["Period", "District", "Clinic", "Doctor Consultation Sessions"] + FMC_DAYS
+# Permissible values from the Hospital Authority's data specification.
+FMC_DISTRICTS = {"Central & Western", "Eastern", "Islands", "Kowloon City", "Kwai Tsing", "Kwun Tong", "North", "Sai Kung", "Sham Shui Po",
+                 "Shatin", "Southern", "Tai Po", "Tsuen Wan", "Tuen Mun", "Wan Chai", "Wong Tai Sin", "Yau Tsim Mong", "Yuen Long"}
+FMC_NA = {"en": "N/A", "tc": "不適用", "sc": "不适用"}
+FMC_SESSION = {"en": r"(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun|to|and|AM|PM|Evening|Public Holiday|[(), ])+",
+               "tc": r"(?:星期|[一二三四五六日]|至|及|上午|下午|晚上|公眾假期|[()、, ])+"}
+# What the skill tells agents to search for in the session text: English word -> the Chinese one.
+FMC_WANT = {"Evening": "晚上", "Sun": "日(", "Public Holiday": "公眾假期"}
+
+
+def fmc_quota(lang: str) -> list[dict]:
+    """The quota file. Its path segment looks generated and a wrong path answers HTTP 200 with an HTML page, so say where it went."""
+    url = FMC_QUOTA.format(lang)
+    try:
+        rows = fetch_json(url)
+    except Broken as e:
+        try:
+            now = [r["url"] for r in fetch_json(FMC_CATALOGUE)["result"]["resources"] if r["url"].endswith(".json")]
+        except (Broken, Unreachable, KeyError, TypeError):
+            now = "could not be read"
+        raise Broken(f"the clinic quota file is gone from {url} ({e}). The catalogue (hospital-hadata-fmc-quota) lists {now}: "
+                     "update the three addresses in hk-hospital and FMC_QUOTA") from e
+    need(isinstance(rows, list) and len(rows) >= 50, f"{url} is not a list of clinics")
+    return rows
+
+
+def fmc_session_days(text: str) -> set[str]:
+    """Weekdays named in an English session text: 'Mon to Fri (AM) Sat (AM)' -> the six of them."""
+    names = [d[:3] for d in FMC_DAYS]
+    found = set(re.findall("|".join(names), text))
+    for a, b in re.findall(r"(Mon|Tue|Wed|Thu|Fri|Sat|Sun) to (Mon|Tue|Wed|Thu|Fri|Sat|Sun)", text):
+        found |= set(names[names.index(a):names.index(b) + 1])
+    return found
+
+
+@check("hk-hospital", "family medicine clinic quota")
+def _():
+    listed = (ROOT / "hk-hospital" / "SKILL.md").read_text(encoding="utf-8")
+    rows = fmc_quota("en")
+    for r in rows:
+        need(isinstance(r, dict) and list(r) == FMC_KEYS, f"row keys changed: {list(r) if isinstance(r, dict) else r}")
+        where = r["Clinic"]
+        need(isinstance(where, str) and where == where.strip() and where, f"odd clinic name {where!r}")
+        need(isinstance(r["Period"], dict) and list(r["Period"]) == ["from", "to"], f"{where}: Period is {r['Period']!r}")
+        need(all(isinstance(v, str) and re.fullmatch(r"\d{8}", v) for v in r["Period"].values()), f"{where}: Period is not two YYYYMMDD strings: {r['Period']}")
+        need(r["District"] in FMC_DISTRICTS and f"`{r['District']}`" in listed, f"{where}: district {r['District']!r} is not in the skill")
+        sessions = r["Doctor Consultation Sessions"]
+        need(isinstance(sessions, str) and re.fullmatch(FMC_SESSION["en"], sessions), f"{where}: session text has undocumented words: {sessions!r}")
+        for day in FMC_DAYS:
+            need(isinstance(r[day], str) and re.fullmatch(r"\d+\.\d|N/A", r[day]), f"{where}: {day} is {r[day]!r}, not text with one decimal or N/A")
+        # The skill says N/A marks a weekday without a session.
+        with_quota = {day[:3] for day in FMC_DAYS if r[day] != "N/A"}
+        need(with_quota == fmc_session_days(sessions), f"{where}: quota on {sorted(with_quota)} but sessions read {sessions!r}")
+    need(len({r["Clinic"] for r in rows}) == len(rows), "a clinic appears twice")
+    periods = {(r["Period"]["from"], r["Period"]["to"]) for r in rows}
+    need(len(periods) == 1, f"more than one period in the file: {sorted(periods)}")
+    start, end = (dt.datetime.strptime(v, "%Y%m%d").date() for v in periods.pop())
+    need((end - start).days == 27, f"the period {start} to {end} is not four weeks")
+    need(0 <= (HK_TODAY - end).days <= 45, f"the period ends {end}: the file is no longer replaced weekly")
+    for word in FMC_WANT:
+        need(any(word in r["Doctor Consultation Sessions"] for r in rows), f"no clinic has {word!r} in its sessions; the recipe filters on it")
+
+    # Chinese files: English keys, the same rows in the same order, translated values.
+    chinese = {lang: fmc_quota(lang) for lang in ("tc", "sc")}
+    for lang, zh in chinese.items():
+        need(len(zh) == len(rows) and all(list(r) == FMC_KEYS for r in zh), f"-{lang}.json no longer mirrors the English file")
+        for en, r in zip(rows, zh):
+            need(r["Period"] == en["Period"], f"-{lang}.json: rows are in another order than the English file")
+            for day in FMC_DAYS:
+                need(r[day] == (FMC_NA[lang] if en[day] == "N/A" else en[day]), f"-{lang}.json {r['Clinic']} {day}: {r[day]!r} against English {en[day]!r}")
+            in_chinese = re.search(r"[一-鿿]", r["Clinic"]) and r["District"].endswith("區" if lang == "tc" else "区")
+            need(in_chinese, f"-{lang}.json: clinic {r['Clinic']!r} or district {r['District']!r} is not translated")
+            if lang == "tc":
+                text = r["Doctor Consultation Sessions"]
+                need(re.fullmatch(FMC_SESSION["tc"], text), f"Chinese session text has undocumented words: {text!r}")
+                for word, zh_word in FMC_WANT.items():
+                    need((word in en["Doctor Consultation Sessions"]) == (zh_word in text), f"{r['Clinic']}: {word!r} and {zh_word!r} do not line up: {text!r}")
+    tc_districts = {r["District"] for r in chinese["tc"]}
+    need({"中西區", "沙田區", "觀塘區"} <= tc_districts, f"Chinese district names changed: {sorted(tc_districts)}")
+    need(FMC_NA["tc"] in listed and FMC_NA["sc"] in listed, "the Chinese N/A texts are not in the skill")
+
+    # The join the skill documents: the name in the clinic list starts with the name in the quota file.
+    places = fetch_json(FMC_LIST)
+    for p in places:
+        has_keys(p, ["institution_eng", "institution_tc", "address_eng", "address_tc", "latitude", "longitude"], "facility-fmc.json")
+    for quota_rows, field in ((rows, "institution_eng"), (chinese["tc"], "institution_tc")):
+        for r in quota_rows:
+            match = [p for p in places if p[field].startswith(r["Clinic"])]
+            need(len(match) == 1, f"{r['Clinic']!r} matches {len(match)} names in facility-fmc.json ({field}); the prefix join in hk-hospital no longer works")
+            need(in_hong_kong(match[0]["latitude"], match[0]["longitude"]), f"{r['Clinic']}: coordinates outside Hong Kong")
+
+    # The skill says a wrong path answers HTTP 200 with an HTML page, not HTTP 404.
+    try:
+        wrong = fetch(FMC_QUOTA.format("xx"), retries=0)
+    except Broken as e:
+        raise Broken(f"a wrong path now answers {e}; correct the edge case in hk-hospital") from e
+    need(b"404 Not Found" in wrong and not wrong.lstrip().startswith(b"["), f"a wrong path now answers {wrong[:80]!r}")
+    # The address in the skill must be the one the catalogue lists (the path may be regenerated).
+    try:
+        catalogue = [r["url"] for r in fetch_json(FMC_CATALOGUE)["result"]["resources"]]
+    except Unreachable:
+        catalogue = None
+    if catalogue is not None:
+        need(FMC_QUOTA.format("en") in catalogue, f"the catalogue now lists {[u for u in catalogue if u.endswith('.json')]}; update hk-hospital")
+
+
+@check("hk-hospital", "family medicine clinic booking page")
+def _():
+    # hk-hospital quotes how appointments are made from this page. It is a web page, not data: only the quoted phrases are checked.
+    text = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", fetch(FMC_BOOKING_PAGE).decode("utf-8", "replace")))
+    for phrase in ("Family Medicine Clinics (formerly known as General Out-patient Clinics)", "available in the next 24 hours",
+                   "FMC Telephone Appointment System", "Book FMC", "HA Go", "arranged by clinic staff"):
+        need(phrase in text, f"the Hospital Authority's clinic page no longer says {phrase!r}; reread it and correct 'How appointments are made'")
+
+
+# --------------------------------------------------------------------------- parking: government office car parks
+GPA_FILE = "https://www.gpa.gov.hk/doc/psi/ds/psi-t-cp_{}.{}"
+GPA_LAYER = "gpa_rcd_1633339555031_86884"
+GPA_REFERENCE = ROOT / "hk-parking" / "references" / "gpa-car-parks.md"
+# Column names exactly as served: three of the English ones carry a stray space.
+GPA_COLUMNS = {
+    "ENG": ["Car Park Name", "District ", "Car Park Address ", "Vehicle Type", "Car Park Size(include disable parking spaces)", "Height Restriction(m)",
+            "Opening Hours", "Standard Chargers", "Standard cum Medium-speed Chargers", "Medium-speed Chargers", " Quick Chargers",
+            "No. of Disable Parking Spaces", "Park Fee Information", "Car Park Enquiry Hotline(if available)", "Car Park Web Site(if available)"],
+    "TC": ["停車場名稱", "區域", "停車場地址", "車輛類型", "停車場規模(含殘疾人士停車位)", "高度限制(米)", "開放時間", "標準充電器", "標準兼中速充電器", "中速充電器",
+           "快速充電器", "殘疾人士停車位數量", "停車收費資料", "停車場查詢熱線(如適用)", "停車場網站(如適用)"],
+    "SC": ["停车场名称", "区域", "停车场地址", "车辆类型", "停车场规模(含残疾人士停车位)", "高度限制(米)", "开放时间", "标准充电器", "标准兼中速充电器", "中速充电器",
+           "快速充电器", "残疾人士停车位数量", "停车收费数据", "停车场查询热线(如适用)", "停车场网站(如适用)"],
+}
+GPA_COUNT_COLUMNS = [7, 8, 9, 10, 11]  # the four charger columns and the disabled spaces
+GPA_LAYER_FIELDS = ["property_name", "property_address", "district", "opening_hours", "number_of_car_parking_spaces_by_type", "parking_fee_information"]
+
+
+def gpa_loose_json(body: bytes):
+    """Decode the GPA .json file the way hk-parking says it has to be decoded: without the BOM and with strict=False."""
+    try:
+        return json.loads(body.decode("utf-8-sig"), strict=False)
+    except ValueError as e:
+        raise Broken(f"not JSON even with strict=False: {body[:80]!r}") from e
+
+
+def gpa_key(name: str) -> str:  # same normalisation as hk-parking/SKILL.md
+    s = re.sub(r"\s*\([^)]*\)\s*$", "", name.lower())
+    s = re.sub(r"\b(public )?car ?park( of)?\b", "", s)
+    return re.sub(r"[^a-z0-9]", "", s)
+
+
+def gpa_key_tc(name: str) -> str:  # same normalisation as hk-parking/references/gpa-car-parks.md
+    s = re.sub(r"\s*[(（][^)）]*[)）]\s*$", "", name)
+    return re.sub(r"\s|公眾停車場|停車場", "", s)
+
+
+def gpa_rows(lang: str) -> list[dict[str, str]]:
+    """The CSV with stripped column names and values, as the recipe in the skill reads it."""
+    rows = fetch_csv(GPA_FILE.format(lang, "csv"))
+    need(10 <= len(rows) <= 40, f"psi-t-cp_{lang}.csv has {len(rows)} rows; the skill calls it a list of about twenty car parks")
+    return [{k.strip(): v.strip() for k, v in r.items()} for r in rows]
+
+
+@check("hk-parking", "government office car parks: CSV and JSON files")
+def _():
+    skill = (ROOT / "hk-parking" / "SKILL.md").read_text(encoding="utf-8")
+    listed = GPA_REFERENCE.read_text(encoding="utf-8")
+    need("references/gpa-car-parks.md" in skill, "hk-parking/SKILL.md no longer links to references/gpa-car-parks.md")
+    for lang, columns in GPA_COLUMNS.items():
+        rows = fetch_csv(GPA_FILE.format(lang, "csv"))
+        need(10 <= len(rows) <= 40, f"psi-t-cp_{lang}.csv has {len(rows)} rows; the skill calls it a list of about twenty car parks")
+        for r in rows:
+            need(list(r) == columns, f"psi-t-cp_{lang}.csv columns changed: {list(r)}")
+            need(all(isinstance(v, str) for v in r.values()), f"psi-t-cp_{lang}.csv: a row is shorter or longer than the header: {r}")
+            for i in (0, 2, 6, 12):  # name, address, opening hours, fees
+                need(r[columns[i]].strip(), f"psi-t-cp_{lang}.csv: empty {columns[i]!r} for {r[columns[0]]!r}")
+            for i in GPA_COUNT_COLUMNS:
+                need(re.fullmatch(r"\d+", r[columns[i]].strip()), f"psi-t-cp_{lang}.csv {r[columns[0]]!r}: {columns[i]!r} is {r[columns[i]]!r}, not a count")
+            need("$" in r[columns[12]], f"psi-t-cp_{lang}.csv {r[columns[0]]!r}: no $ amount in the fee text")
+        if lang != "SC":
+            missing = [c for c in columns if f"`{c}`" not in listed]
+            need(not missing, f"columns not in references/gpa-car-parks.md: {missing}")
+
+        # The skill warns that the .json twin is not valid JSON. If this starts failing the provider
+        # has fixed the file: drop the warning and the strict=False advice from hk-parking.
+        body = fetch(GPA_FILE.format(lang, "json"))
+        need(body.startswith(b"\xef\xbb\xbf"), f"psi-t-cp_{lang}.json no longer starts with a byte order mark; update the warning in hk-parking")
+        try:
+            json.loads(body.decode("utf-8-sig"))
+            strict_ok = True
+        except ValueError:
+            strict_ok = False
+        need(not strict_ok, f"psi-t-cp_{lang}.json is now valid JSON (no raw line breaks in strings); the warning in hk-parking can go")
+        need(gpa_loose_json(body) == rows, f"psi-t-cp_{lang}.json no longer holds the same rows as the CSV")
+
+    en = gpa_rows("ENG")
+    # "More than half take the public only at night, at weekends and on public holidays", and some are open all day.
+    night = sum("Night-time" in r["Opening Hours"] for r in en)
+    need(night * 2 > len(en), f"only {night} of {len(en)} car parks have night-time hours; correct the sentence in hk-parking")
+    need(any(r["Opening Hours"].startswith("24 Hours") for r in en), "no car park is listed as '24 Hours' any more")
+    need(len(gpa_rows("TC")) == len(en) == len(gpa_rows("SC")), "the three language files no longer list the same number of car parks")
+    # The reference file says a query string is ignored and the file name is case-sensitive.
+    plain = fetch(GPA_FILE.format("ENG", "csv"))
+    need(fetch(GPA_FILE.format("ENG", "csv") + "?district=x") == plain, "a query string now changes the CSV; the file may have gained parameters")
+    try:
+        fetch(GPA_FILE.format("eng", "csv"), retries=0)
+        lower = "a file"
+    except Broken as e:
+        lower = str(e)
+    need(lower == "HTTP 404", f"psi-t-cp_eng.csv (lower case) now answers {lower}; correct references/gpa-car-parks.md")
+
+
+@check("hk-parking", "government office car parks: CSDI layer and join to the vacancy API")
+def _():
+    en, tc = gpa_rows("ENG"), gpa_rows("TC")
+    base = CSDI_QUERY.format(GPA_LAYER)
+    feats = fetch_json(base + "where=1%3D1&outFields=*&outSR=4326&f=json").get("features")
+    need(isinstance(feats, list) and feats, "the CSDI layer returned no car parks")
+    for f in feats:
+        a = f["attributes"]
+        has_keys(a, [f"{lang}_{field}" for lang in ("en", "tc", "sc") for field in GPA_LAYER_FIELDS], "CSDI attributes")
+        need(in_hong_kong(f["geometry"]["y"], f["geometry"]["x"]), f"{a['en_property_name']}: coordinates outside Hong Kong")
+        need("Medium-speed Chargers:" in a["en_number_of_car_parking_spaces_by_type"], f"{a['en_property_name']}: counts are no longer spelled out in words")
+    # The reference file says how the layer's names relate to the files' names.
+    for r in en:
+        match = [f for f in feats if f["attributes"]["en_property_name"].endswith(r["Car Park Name"])]
+        need(len(match) == 1, f"{r['Car Park Name']!r} is the end of {len(match)} en_property_name values in the CSDI layer")
+    for r in tc:
+        match = [f for f in feats if f["attributes"]["tc_property_name"].startswith(r["停車場名稱"])]
+        need(len(match) == 1, f"{r['停車場名稱']!r} is the start of {len(match)} tc_property_name values in the CSDI layer")
+    lat, lon = MONG_KOK
+    near = fetch_json(base + RADIUS.format(lat=lat, lon=lon, m=1500) + "&outFields=en_property_name,tc_property_name,tc_opening_hours&outSR=4326&f=json")
+    for f in first(near.get("features"), "car parks within 1500 m of the example point") and near["features"]:
+        metres = ((f["geometry"]["y"] - lat) * 110767) ** 2 + ((f["geometry"]["x"] - lon) * 103003) ** 2
+        need(metres ** 0.5 < 1600, f"{f['attributes']['en_property_name']} is {metres ** 0.5:.0f} m away, outside the 1500 m radius")
+    need(len(near["features"]) < len(feats), "the radius filter returned every car park")
+
+    # Name join to the vacancy API, with the two key functions the skill gives.
+    for rows, column, lang, key in ((en, "Car Park Name", "en_US", gpa_key), (tc, "停車場名稱", "zh_TW", gpa_key_tc)):
+        info = fetch_json(PARK + "data=info&lang=" + lang)["results"]
+        by_key: dict[str, list[dict]] = {}
+        for p in info:
+            by_key.setdefault(key(p["name"]), []).append(p)
+        matched = {r[column]: by_key[key(r[column])][0] for r in rows if len(by_key.get(key(r[column]), [])) == 1}
+        unmatched = [r[column] for r in rows if r[column] not in matched]
+        need(len(unmatched) <= 2, f"{lang}: {len(unmatched)} of {len(rows)} car parks no longer match one name in the vacancy API: {unmatched}")
+        if lang == "en_US":
+            # What this list adds: the vacancy API has no opening hours or fees for these car parks.
+            with_hours = [n for n, p in matched.items() if "openingHours" in p]
+            need(len(with_hours) * 2 < len(matched), f"the vacancy API now has openingHours for {with_hours}; say so in hk-parking")
+            # By position: each CSDI point has a vacancy API car park close by (the fallback for the one that does not match by name).
+            far = []
+            for f in feats:
+                nearest = min(((p["latitude"] - f["geometry"]["y"]) * 110767) ** 2 + ((p["longitude"] - f["geometry"]["x"]) * 103003) ** 2 for p in info) ** 0.5
+                if nearest > 200:
+                    far.append((f["attributes"]["en_property_name"], round(nearest)))
+            need(len(far) <= 2, f"CSDI points with no vacancy API car park within 200 m: {far}")
+            vacancy = {p["park_Id"] for p in fetch_json(PARK + "data=vacancy")["results"]}
+            need(sum(p["park_Id"] in vacancy for p in matched.values()) >= len(matched) - 2, "the matched car parks are missing from data=vacancy")
+
+
+# --------------------------------------------------------------------------- food safety
+CFS_ALERT = "https://www.cfs.gov.hk/filemanager/foodalert/{}/{}.xml"
+CFS_LANGS = {"english": "Centre for Food Safety: Food Alert / Allergy Alerts", "tc_chi": "食物安全中心:食物警報 / 致敏物警報",
+             "sc_chi": "食物安全中心:食物警报 / 致敏物警报"}
+CFS_PUBDATE = r"(Mon|Tue|Wed|Thu|Fri|Sat|Sun), \d\d (Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) \d{4} \d\d:\d\d:\d\d GMT"
+CFS_MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
+CFS_ITEM_TAGS = ["title", "description", "link", "pubDate"]
+
+
+def cfs_alert_rows(body: str, lang: str, where: str) -> list[tuple[str, str]]:
+    """Check one alert file against hk-food-safety/SKILL.md. Returns (pubDate, link without the language folder) per item."""
+    need('<rss version="2.0">' in body, f"{where}: not an RSS 2.0 document")
+    channel = re.sub(r"<item>.*?</item>", "", body, flags=re.S)
+    need(xml_value(channel, "title") == CFS_LANGS[lang], f"{where}: channel title is now {xml_value(channel, 'title')!r}")
+    channel_tags = re.findall(r"<(\w+)[ >]", channel)
+    need(channel_tags == ["rss", "channel", "title", "link", "description", "language", "image", "title", "url", "link"],
+         f"{where}: channel tags changed (the skill says nothing in the file tells when it was updated): {channel_tags}")
+    need(f"/{lang}/whatsnew/whatsnew_fa/whatsnew_fa.html" in (xml_value(channel, "link") or ""), f"{where}: channel link is no longer the list of alerts")
+    items = xml_items(body, "item")
+    need(len(items) == 10, f"{where}: {len(items)} items, the skill says each file holds the 10 newest alerts")
+    rows, days, midnight = [], [], 0
+    for item in items:
+        tags = re.findall(r"<(\w+)>", re.sub(r"<!\[CDATA\[.*?\]\]>", "", item, flags=re.S))
+        need(tags == CFS_ITEM_TAGS, f"{where}: item tags are now {tags}")
+        for tag in CFS_ITEM_TAGS:
+            need(f"<{tag}><![CDATA[" in item, f"{where}: <{tag}> is no longer a CDATA section")
+        title, desc, link, pub = (xml_value(item, tag) for tag in CFS_ITEM_TAGS)
+        need(title.strip(), f"{where}: an item has an empty title")
+        need(re.fullmatch(CFS_PUBDATE, pub), f"{where}: pubDate format changed: {pub!r}")
+        hour, minute, second = (int(x) for x in pub[17:25].split(":"))
+        when = dt.datetime(int(pub[12:16]), CFS_MONTHS.index(pub[8:11]) + 1, int(pub[5:7]), hour, minute, second) + dt.timedelta(hours=8)
+        days.append(when)
+        midnight += pub.endswith("16:00:00 GMT")
+        start = link.rfind("http")  # documented oddity: the site address written in front of the real link; drop it
+        doubled = link[:start] == "http://www.cfs.gov.hk"
+        link = link[start:]
+        alert = re.fullmatch(rf"http://www\.cfs\.gov\.hk/{lang}/whatsnew/whatsnew_fa/(\d{{4}})_\d+\.html", link)
+        press = re.fullmatch(rf"https?://www\.cfs\.gov\.hk/{lang}/press/(\d{{8}})_\d+\.html", link)
+        if alert:
+            need(desc.strip(), f"{where}: alert page item without product details: {link}")
+            need(int(alert.group(1)) == when.year, f"{where}: year in {link} differs from pubDate + 8 hours ({when})")
+        elif press:
+            need(press.group(1) == when.strftime("%Y%m%d"), f"{where}: date in {link} is not pubDate + 8 hours ({when}): the time zone note is wrong")
+        else:
+            need(doubled, f"{where}: undocumented kind of link {link!r}")
+        if desc.strip():
+            need(re.search(r"<p>|<br", desc) and re.search(r"[:：]", desc), f"{where}: description is no longer HTML lines of 'Label: value': {desc[:80]!r}")
+        rows.append((pub, re.sub(rf"/{lang}/", "/LANG/", link) if alert or press else ""))
+    need(days == sorted(days, reverse=True), f"{where}: items are no longer newest first")
+    need(midnight * 2 >= len(items), f"{where}: pubDate is no longer midnight Hong Kong time written as 16:00:00 GMT")
+    return rows
+
+
+def cfs_alert_file(name: str) -> None:
+    rows = {}
+    for lang in CFS_LANGS:
+        url = CFS_ALERT.format(lang, name)
+        raw = fetch(url)
+        need(raw.startswith(b"\xef\xbb\xbf"), f"{url}: no longer starts with a UTF-8 byte order mark")
+        rows[lang] = cfs_alert_rows(raw.decode("utf-8-sig", "replace"), lang, url)
+    need(rows["english"] == rows["tc_chi"] == rows["sc_chi"], "the three language files no longer hold the same alerts in the same order")
+    try:
+        fetch(CFS_ALERT.format("en", name), retries=0)
+        answer = "HTTP 200"
+    except Broken as e:
+        answer = str(e)
+    need(answer == "HTTP 404", f"an unknown language folder now answers {answer}, the skill says HTTP 404")
+
+
+@check("hk-food-safety", "food alerts: the Centre's RSS feed")
+def _():
+    cfs_alert_file("foodalert")
+
+
+@check("hk-food-safety", "food alerts: open-data copy")
+def _():
+    cfs_alert_file("foodalert_datagovhk")
 
 
 # --------------------------------------------------------------------------- doc URLs

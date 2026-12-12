@@ -1,6 +1,6 @@
 ---
 name: hk-parking
-description: Find parking and electric vehicle charging in Hong Kong from official open data - real-time vacancy at several hundred government and commercial car parks and the live vacant or occupied status of on-street metered parking spaces (Transport Department), plus public EV chargers with location, charger speed, socket standard and, for the sites that report it, how many chargers are free now (Environmental Protection Department). Use when the user asks about parking availability, car park vacancies, where to park (泊車 / 停車場 / 車位), a free parking meter space near a place or on a named street, meter operating hours, price or longest stay (咪錶位 / 路邊咪錶 / 街邊泊車), or where to charge an electric car, whether a charger is free, or where the quick or fast chargers are (電動車充電 / 充電站 / 充電位 / 快充).
+description: Find parking and electric vehicle charging in Hong Kong from official open data - real-time vacancy at several hundred government and commercial car parks and the live vacant or occupied status of on-street metered parking spaces (Transport Department), opening hours and fees of the government office car parks opened to the public (Government Property Agency), plus public EV chargers with location, charger speed, socket standard and, for the sites that report it, how many chargers are free now (Environmental Protection Department). Use when the user asks about parking availability, car park vacancies, where to park (泊車 / 停車場 / 車位), a free parking meter space near a place or on a named street, meter operating hours, price or longest stay (咪錶位 / 路邊咪錶 / 街邊泊車), when a government office car park is open to the public and what it charges (政府合署停車場 / 政府產業署停車場), or where to charge an electric car, whether a charger is free, or where the quick or fast chargers are (電動車充電 / 充電站 / 充電位 / 快充).
 license: MIT
 ---
 
@@ -8,9 +8,10 @@ license: MIT
 
 Query real-time parking data from the HK government. No API key needed.
 
-Three data sets, each in its own part of this file:
+Four data sets, each in its own part of this file:
 
 - **Car parks** (the sections directly below): vacancy at government and commercial car parks
+- **Government Office Car Parks** 政府合署停車場: opening hours, fees and chargers at about twenty of them
 - **On-street Metered Parking** 咪錶位: every metered space, with live vacant or occupied status
 - **Public EV Chargers** 電動車充電: where chargers are, what type, and how many are free
 
@@ -148,6 +149,48 @@ def metres_between(lat1, lon1, lat2, lon2):
 
 Source: Transport Department, via DATA.GOV.HK.
 Field definitions follow the [Parking Vacancy Data Specification](https://resource.data.one.gov.hk/opendata/carpark/Parking_Vacancy_Data_Specification.pdf).
+
+## Government Office Car Parks 政府合署停車場
+
+The Government Property Agency (政府產業署) lists the government office car parks it opens to the public.
+**It is a small list, about twenty car parks**, and more than half take the public only at night, at weekends
+and on public holidays. It adds what the vacancy API lacks for them: opening hours, fees, height limit and EV
+charger counts. No vacancy, no coordinates, no `park_Id`.
+
+```bash
+# Reads the English file and takes an English name (金鐘道政府合署 is "Queensway Government Offices"). _TC and _SC files: see the reference
+curl -s "https://www.gpa.gov.hk/doc/psi/ds/psi-t-cp_ENG.csv" -o /tmp/gpa_carparks.csv
+python3 - <<'EOF'
+import csv, re
+NAME = "Sai Kung Government Offices Carpark"    # an English name from the vacancy API, or part of one
+def key(name):                                                 # one key for "… Offices" and "… Offices Carpark"
+    s = re.sub(r"\s*\([^)]*\)\s*$", "", name.lower())           # trailing "(operator name)"
+    s = re.sub(r"\b(public )?car ?park( of)?\b", "", s)
+    return re.sub(r"[^a-z0-9]", "", s)
+rows = [{k.strip(): v.strip() for k, v in row.items()}             # some column names carry stray spaces
+        for row in csv.DictReader(open("/tmp/gpa_carparks.csv", encoding="utf-8-sig", newline=""))]
+found = [r for r in rows if key(NAME) and key(NAME) in key(r["Car Park Name"])]
+for r in found:
+    print("\n".join(f"{k}: {r[k]}" for k in ("Car Park Name", "Car Park Address", "Opening Hours", "Park Fee Information", "Height Restriction(m)")))
+    print("Chargers:", ", ".join(f"{r[k]} {k}" for k in r if k.endswith("Chargers")))
+if not found: print("no match. The list has:", "; ".join(r["Car Park Name"] for r in rows))
+EOF
+```
+
+- **Use the CSV, not the `.json` file** beside it (same rows). The JSON starts with a byte order mark and has raw line
+  breaks inside its strings: `jq` and `json.load` reject it; Python needs `utf-8-sig` and `json.loads(text, strict=False)`
+- **Every value is text**, and most are free text with line breaks: `Opening Hours` and `Park Fee Information`
+  are paragraphs, and even the height limit can be `1.60 - 2.27`. Quote them, do not compute with them
+- **Joining to the vacancy API**: there is no shared ID, so compare `key()` of both names. All but one car
+  park matched when checked (Heung Yuen Wai Boundary Control Point is named differently there)
+- **`opening_status` disagrees with this list.** On a Saturday evening the vacancy API marked more than half of these car
+  parks `CLOSED`, some listed here as `24 Hours`, while reporting free spaces. Give the opening hours from this list and say what the API reports
+- The three language files are edited separately: the row order differs and so do a few figures
+- Present the name, the opening hours that apply today and the fee lines for the user's vehicle, and say that the list covers only these car parks
+
+Columns, Chinese column names, the join script, the known discrepancies and a CSDI layer that adds coordinates are in
+[references/gpa-car-parks.md](references/gpa-car-parks.md). Source: Government Property Agency, [data dictionary](https://www.gpa.gov.hk/doc/psi/dd/DataDictionary-t-cp_ENG.pdf)
+(it only repeats the column names), [dataset page](https://data.gov.hk/en-data/dataset/hk-gpa-msd-gpa-psi-t-cp).
 
 ## On-street Metered Parking 咪錶位
 

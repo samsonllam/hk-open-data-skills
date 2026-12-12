@@ -45,36 +45,40 @@ Once a skill is installed, just ask in plain language (English or 中文):
 - "附近邊度有公廁？邊度可以回收玻璃樽？"
 - "今年基本免稅額係幾多？"
 - "What is Hong Kong's latest unemployment rate?"
+- "最近有冇食物回收？"
+- "吐露港公路今晚有冇道路工程？"
+- "呢間找換店有冇牌？"
 
 ## Skills
 
 | Skill | What it covers | Source |
 |-------|----------------|--------|
-| 🌤️ `hk-weather` | Current weather, 9-day forecast, warnings, readings by station, lightning, tides, sunrise/sunset, lunar calendar, climate history | Hong Kong Observatory |
+| 🌤️ `hk-weather` | Current weather, 9-day forecast, warnings, Heat Stress at Work Warning, readings by station, lightning, tides, sunrise/sunset, lunar calendar, climate history | Hong Kong Observatory, Labour Department |
 | 🌫️ `hk-air-quality` | Air Quality Health Index by station, pollutant concentrations, AQHI forecast | Environmental Protection Department |
 | 🚌 `hk-transport` | KMB, Citybus, GMB minibus, NLB, MTR and Light Rail arrival times; MTR fares | Operators via DATA.GOV.HK |
 | ⛴️ `hk-ferry` | Ferry timetables, fares and piers; live ETA on Sun Ferry and HKKF routes; Macau and Mainland ferry arrivals and departures | Transport Department, ferry operators, Marine Department |
 | ✈️ `hk-airport` | Flight arrivals and departures at Hong Kong International Airport | Airport Authority Hong Kong |
 | 🛂 `hk-border` | How busy each land boundary control point is; daily passenger counts at every control point | Immigration Department |
 | 🛃 `hk-immigration` | Visa-free access for HKSAR passports, visit visa rules for coming to Hong Kong, Immigration offices | Immigration Department |
-| 🚧 `hk-traffic` | Latest special traffic news: accidents, closures, heavy traffic; driving times to the harbour crossings and major routes | Transport Department |
-| 🅿️ `hk-parking` | Real-time car park vacancy, on-street metered parking spaces, public EV chargers | Transport Department, Environmental Protection Department |
+| 🚧 `hk-traffic` | Latest special traffic news: accidents, closures, heavy traffic; driving times to the harbour crossings and major routes; roadworks with lane closures on high-speed roads; traffic camera pictures; speed camera sites | Transport Department |
+| 🅿️ `hk-parking` | Real-time car park vacancy, government office car park hours and fees, on-street metered parking spaces, public EV chargers | Transport Department, Government Property Agency, Environmental Protection Department |
 | 📍 `hk-geodata` | Place and address search, address lookup with coordinates, grid ↔ lat/long conversion | Lands Department, Digital Policy Office |
 | 🧭 `hk-nearby` | Government facilities near a place: elderly centres, clinics, police and fire stations, post offices, libraries, Wi-Fi hotspots and more | Departments via the CSDI Portal |
 | 🚻 `hk-amenities` | Public toilets, public markets, refuse collection points and other FEHD facilities | Food and Environmental Hygiene Department |
 | ♻️ `hk-recycling` | Recycling bins and collection points by what they accept | Environmental Protection Department |
 | 🏫 `hk-schools` | Kindergartens, primary, secondary and special schools by district, type, name or distance | Education Bureau |
-| 🏥 `hk-hospital` | A&E waiting times at all 18 public hospitals; hospital addresses and coordinates; specialist outpatient waiting time for new cases | Hospital Authority |
+| 🏥 `hk-hospital` | A&E waiting times at all 18 public hospitals; hospital addresses and coordinates; specialist outpatient waiting time for new cases; family medicine (general out-patient) clinic sessions and average quota | Hospital Authority |
+| 🥫 `hk-food-safety` | Food alerts and allergy alerts: products the public is told not to eat, with brand, batch and best-before date | Centre for Food Safety |
 | 📰 `hk-news` | Latest headlines (local, international, finance, sport); government press releases | RTHK, Information Services Department |
 | 🛒 `hk-prices` | Supermarket and chain store prices and offers; petrol and diesel pump prices | Consumer Council |
-| 🏢 `hk-housing` | Public rental housing income and asset limits; public housing estate profiles | Hong Kong Housing Authority |
-| 💰 `hk-finance` | HIBOR, exchange rates, interbank liquidity; bank branches and ATMs, reported bank scams, Coin Cart schedule | HKMA |
+| 🏢 `hk-housing` | Public rental housing income and asset limits; public housing estate profiles; HOS, PSPS and GSH court profiles; Housing Authority shopping centres | Hong Kong Housing Authority |
+| 💰 `hk-finance` | HIBOR, exchange rates, interbank liquidity; bank branches and ATMs, reported bank scams, Coin Cart schedule; licensed money changers and remittance companies | HKMA, Customs and Excise Department |
 | 🏠 `hk-mortgage` | Residential mortgage survey statistics; best lending rate | HKMA |
 | 🧾 `hk-tax` | Salaries tax allowances, deduction limits, tax rates and tax reductions by year of assessment | Inland Revenue Department |
 | 📊 `hk-statistics` | Population, CPI, unemployment, GDP, trade, household income and earnings | Census and Statistics Department |
 | 💼 `hk-jobs` | Government job vacancies now advertised | Civil Service Bureau |
 | 📅 `hk-holidays` | General (public) holidays | 1823 |
-| 🏊 `hk-facilities` | Sports centres, pools, beaches, courts, pitches, BBQ sites; free booking sessions on SmartPLAY; recreation and sports programmes | LCSD |
+| 🏊 `hk-facilities` | Sports centres, pools, beaches, courts, pitches, BBQ sites; free booking sessions on SmartPLAY; recreation and sports programmes; beach water quality grades; free computers at public libraries | LCSD, Environmental Protection Department |
 | 🎭 `hk-events` | Performances, exhibitions and other programmes at LCSD cultural venues; events on sale through URBTIX | LCSD |
 | 🥾 `hk-hiking` | Country park hiking trails with length and difficulty; closed trails | Agriculture, Fisheries and Conservation Department |
 | 🇭🇰 `hk-open-data` | All-in-one quick reference to everything above, and how to find a dataset that no skill covers | — |
@@ -191,27 +195,31 @@ the property of its providers.
 | Green minibus (Transport Department) | `hk-transport` | [Real-time arrival data of GMBs](https://data.gov.hk/en-data/dataset/hk-td-sm_7-real-time-arrival-data-of-gmb) |
 | New Lantao Bus | `hk-transport` | [NLB bus service](https://data.gov.hk/en-data/dataset/nlb-bus-nlb-bus-service-v2) |
 | MTR | `hk-transport` | [Next train](https://data.gov.hk/en-data/dataset/mtr-data2-nexttrain-data), [Light Rail](https://data.gov.hk/en-data/dataset/mtr-lrnt_data-light-rail-nexttrain-data), [stations and fares](https://data.gov.hk/en-data/dataset/mtr-data-routes-fares-barrier-free-facilities) |
-| Transport Department | `hk-parking`, `hk-traffic`, `hk-ferry` | [Parking vacancy data](https://data.gov.hk/en-data/dataset/hk-dpo-datagovhk1-carpark-info-vacancy), [metered parking spaces](https://data.gov.hk/en-data/dataset/hk-td-msd_1-metered-parking-spaces-data), [Special Traffic News](https://data.gov.hk/en-data/dataset/hk-td-tis_19-special-traffic-news-v2), [journey time indicators](https://data.gov.hk/en-data/dataset/hk-td-sm_8-journey-time-indicators-v2), [ferry timetables and fare tables](https://data.gov.hk/en-data/dataset/hk-td-wcms_8-ferry-services-tt-ft), [routes and fares GeoJSON](https://data.gov.hk/en-data/dataset/hk-td-tis_23-routes-fares-geojson) |
+| Transport Department | `hk-parking`, `hk-traffic`, `hk-ferry` | [Parking vacancy data](https://data.gov.hk/en-data/dataset/hk-dpo-datagovhk1-carpark-info-vacancy), [metered parking spaces](https://data.gov.hk/en-data/dataset/hk-td-msd_1-metered-parking-spaces-data), [Special Traffic News](https://data.gov.hk/en-data/dataset/hk-td-tis_19-special-traffic-news-v2), [journey time indicators](https://data.gov.hk/en-data/dataset/hk-td-sm_8-journey-time-indicators-v2), [roadworks](https://data.gov.hk/en-data/dataset/hk-td-tis_18-roadworks-location), [traffic snapshot images](https://data.gov.hk/en-data/dataset/hk-td-tis_2-traffic-snapshot-images), [speed enforcement camera housings](https://data.gov.hk/en-data/dataset/hk-td-tis_26-locations-of-sec), [ferry timetables and fare tables](https://data.gov.hk/en-data/dataset/hk-td-wcms_8-ferry-services-tt-ft), [routes and fares GeoJSON](https://data.gov.hk/en-data/dataset/hk-td-tis_23-routes-fares-geojson) |
 | Sun Ferry | `hk-ferry` | [ETA](https://data.gov.hk/en-data/dataset/sunferry-eta-eta), [timetables](https://data.gov.hk/en-data/dataset/sunferry-timetables-timetables), [fares](https://data.gov.hk/en-data/dataset/sunferry-faretables-faretables) |
 | Hong Kong & Kowloon Ferry | `hk-ferry` | [Routes, piers, ETA, timetables and fares](https://data.gov.hk/en-data/dataset/hkkf-hkkfdata-hkkf-eta-data) |
 | The "Star" Ferry Company | `hk-ferry` | [Timetables and fare tables](https://data.gov.hk/en-data/dataset/starferry-starferry-ferry-service-timetables-and-fare-tables-of-star-ferry) |
 | Lands Department | `hk-geodata` | [Location Search API](https://data.gov.hk/en-data/dataset/hk-landsd-openmap-development-location-search-api), [coordinate transformation](https://www.geodetic.gov.hk/en/services/tform/tform.aspx) |
 | Digital Policy Office | `hk-geodata` | [Address Lookup Service](https://data.gov.hk/en-data/dataset/hk-dpo-als_01-als) |
-| Hospital Authority | `hk-hospital` | [A&E waiting time](https://data.gov.hk/en-data/dataset/hospital-hadata-ae-waiting-time), [hospital and clinic lists](https://data.gov.hk/en-data/dataset/hospital-hadata-health-care-facilities), [specialist outpatient waiting time](https://data.gov.hk/en-data/dataset/hospital-hadata-sop-waiting-time) |
+| Hospital Authority | `hk-hospital` | [A&E waiting time](https://data.gov.hk/en-data/dataset/hospital-hadata-ae-waiting-time), [hospital and clinic lists](https://data.gov.hk/en-data/dataset/hospital-hadata-health-care-facilities), [specialist outpatient waiting time](https://data.gov.hk/en-data/dataset/hospital-hadata-sop-waiting-time), [family medicine clinic quota](https://data.gov.hk/en-data/dataset/hospital-hadata-fmc-quota) |
+| Centre for Food Safety | `hk-food-safety` | [Food alerts and allergy alerts](https://data.gov.hk/en-data/dataset/cfs-foodalert-foodalert) |
 | RTHK | `hk-news` | [RSS feeds](https://news.rthk.hk/rthk/en/rss.htm) |
 | Information Services Department | `hk-news` | [Press releases](https://data.gov.hk/en-data/dataset/hk-isd-gnmis-gnmis) |
-| Environmental Protection Department | `hk-air-quality`, `hk-parking`, `hk-recycling` | [EV chargers for public access](https://data.gov.hk/en-data/dataset/hk-epd-evcpateam-evc-1), [recyclable collection points](https://data.gov.hk/en-data/dataset/hk-epd-recycteam-waste-less-recyclable-collection-points-data), [current AQHI](https://data.gov.hk/en-data/dataset/hk-epd-airteam-current-aqhi-of-individual-air-quality-monitoring-stations), [past 24-hour AQHI](https://data.gov.hk/en-data/dataset/hk-epd-airteam-past24hr-aqhi-of-individual-air-quality-monitoring-stations), [pollutant concentrations](https://data.gov.hk/en-data/dataset/hk-epd-airteam-past24hr-pc-of-individual-air-quality-monitoring-stations), [forecast](https://data.gov.hk/en-data/dataset/hk-dpo-datagovhk2-city-dashboard-aqhi) |
+| Environmental Protection Department | `hk-air-quality`, `hk-parking`, `hk-recycling`, `hk-facilities` | [Beach water quality grading](https://data.gov.hk/en-data/dataset/hk-epd-beachteam-beach-water-quality-grading), [EV chargers for public access](https://data.gov.hk/en-data/dataset/hk-epd-evcpateam-evc-1), [recyclable collection points](https://data.gov.hk/en-data/dataset/hk-epd-recycteam-waste-less-recyclable-collection-points-data), [current AQHI](https://data.gov.hk/en-data/dataset/hk-epd-airteam-current-aqhi-of-individual-air-quality-monitoring-stations), [past 24-hour AQHI](https://data.gov.hk/en-data/dataset/hk-epd-airteam-past24hr-aqhi-of-individual-air-quality-monitoring-stations), [pollutant concentrations](https://data.gov.hk/en-data/dataset/hk-epd-airteam-past24hr-pc-of-individual-air-quality-monitoring-stations), [forecast](https://data.gov.hk/en-data/dataset/hk-dpo-datagovhk2-city-dashboard-aqhi) |
 | Airport Authority Hong Kong | `hk-airport` | [Flight information](https://data.gov.hk/en-data/dataset/aahk-team1-flight-info) |
 | Immigration Department | `hk-border`, `hk-immigration` | [Land boundary control points waiting time](https://data.gov.hk/en-data/dataset/hk-immd-set28-land-boundary-control-points-waiting-time), [daily passenger traffic](https://data.gov.hk/en-data/dataset/hk-immd-set5-statistics-daily-passenger-traffic), [visa-free access](https://data.gov.hk/en-data/dataset/hk-immd-set3-statistic-personal-documentation-vfa), [visit visa requirements](https://data.gov.hk/en-data/dataset/hk-immd-set4-visit-visa-entry-permit-requirements-hksar), [offices](https://data.gov.hk/en-data/dataset/hk-immd-set2-address-and-working-hours-of-offices) |
 | Consumer Council | `hk-prices` | [Online Price Watch](https://data.gov.hk/en-data/dataset/cc-pricewatch-pricewatch), [pump prices of auto-fuels](https://data.gov.hk/en-data/dataset/cc-oilprice-oilprice) |
-| Hong Kong Housing Authority | `hk-housing` | [PRH income and asset limits](https://data.gov.hk/en-data/dataset/hk-housing-aas-prhicaslmt), [public housing estates](https://data.gov.hk/en-data/dataset/hk-housing-eslocator-eslocator) |
+| Hong Kong Housing Authority | `hk-housing` | [PRH income and asset limits](https://data.gov.hk/en-data/dataset/hk-housing-aas-prhicaslmt), [public housing estates, courts and shopping centres](https://data.gov.hk/en-data/dataset/hk-housing-eslocator-eslocator) |
 | Hong Kong Monetary Authority | `hk-finance`, `hk-mortgage` | [HKMA API docs](https://apidocs.hkma.gov.hk/) |
+| Customs and Excise Department | `hk-finance` | [Licensed money service operators](https://data.gov.hk/en-data/dataset/hk-customs-ced_stat-msos) |
+| Government Property Agency | `hk-parking` | [Government car parks open for public use](https://data.gov.hk/en-data/dataset/hk-gpa-msd-gpa-psi-t-cp) |
+| Labour Department | `hk-weather` | [Heat Stress at Work Warning](https://data.gov.hk/en-data/dataset/hk-ld-ohs-ohs-heat-stress-at-work-warning) |
 | 1823 | `hk-holidays` | [Public holidays data](https://data.gov.hk/en-data/dataset/hk-dpo-statistic-cal) |
-| Leisure and Cultural Services Department | `hk-facilities`, `hk-events` | [LCSD datasets](https://data.gov.hk/en-datasets/provider/hk-lcsd), [SmartPLAY sessions](https://data.gov.hk/en-data/dataset/hk-lcsd-facility-facility-bmtcvenue), [recreation programmes](https://data.gov.hk/en-data/dataset/hk-lcsd-prog-smartplay-prog), [cultural programmes](https://data.gov.hk/en-data/dataset/hk-lcsd-event-event-cultural), [URBTIX events](https://data.gov.hk/en-data/dataset/hk-lcsd-event-urbtix-event) |
+| Leisure and Cultural Services Department | `hk-facilities`, `hk-events` | [LCSD datasets](https://data.gov.hk/en-datasets/provider/hk-lcsd), [SmartPLAY sessions](https://data.gov.hk/en-data/dataset/hk-lcsd-facility-facility-bmtcvenue), [recreation programmes](https://data.gov.hk/en-data/dataset/hk-lcsd-prog-smartplay-prog), [library computers](https://data.gov.hk/en-data/dataset/hk-lcsd-lib-lib-computers), [cultural programmes](https://data.gov.hk/en-data/dataset/hk-lcsd-event-event-cultural), [URBTIX events](https://data.gov.hk/en-data/dataset/hk-lcsd-event-urbtix-event) |
 | Food and Environmental Hygiene Department | `hk-amenities` | [Facility and service locations](https://data.gov.hk/en-data/dataset/hk-fehd-fehdlocatn-fehd-facility-and-service-locations), [public market information](https://data.gov.hk/en-data/dataset/hk-fehd-fehdmsms-market-information) |
 | Agriculture, Fisheries and Conservation Department | `hk-hiking` | [Closed trails](https://data.gov.hk/en-data/dataset/hk-afcd-afcdlist-cpclosedtrailcsdi), [hiking trails](https://data.gov.hk/en-data/dataset/hk-afcd-afcdlist-hikingtrailscp) |
 | Education Bureau | `hk-schools` | [School Location and Information](https://data.gov.hk/en-data/dataset/hk-edb-schinfo-school-location-and-information) |
-| CSDI Portal (many departments) | `hk-nearby`, `hk-recycling`, `hk-hiking`, `hk-schools`, `hk-parking` | [Terms and Conditions of Use](https://portal.csdi.gov.hk/csdi-webpage/doc/TNC); the layers are listed in `hk-nearby` |
+| CSDI Portal (many departments) | `hk-nearby`, `hk-recycling`, `hk-hiking`, `hk-schools`, `hk-parking`, `hk-traffic`, `hk-finance` | [Terms and Conditions of Use](https://portal.csdi.gov.hk/csdi-webpage/doc/TNC); the layers are listed in `hk-nearby` |
 | Inland Revenue Department | `hk-tax` | [Allowances](https://data.gov.hk/en-data/dataset/hk-ird-ird_json-tax-allowance), [deductions](https://data.gov.hk/en-data/dataset/hk-ird-ird_json-tax-deduction), [tax rates](https://data.gov.hk/en-data/dataset/hk-ird-ird_json-tax-rate), [tax reduction](https://data.gov.hk/en-data/dataset/hk-ird-ird_json-tax-reduction) |
 | Census and Statistics Department | `hk-statistics` | [Web tables, for example table 210-06101](https://data.gov.hk/en-data/dataset/hk-censtatd-tablechart-210-06101), [Important Notices](https://www.censtatd.gov.hk/en/page_31.html) |
 | Civil Service Bureau | `hk-jobs` | [Government vacancies](https://data.gov.hk/en-data/dataset/hk-csb-csb-gov-vacancies) |
@@ -235,9 +243,16 @@ of Banks.
 
 Some providers' own website notices are narrower than the DATA.GOV.HK terms: several allow
 non-commercial use only, or require written permission to reproduce their content (the ferry
-operators' website terms are examples, and they do not mention their open data feeds). If you
-build a commercial product, rely on the DATA.GOV.HK terms for the datasets listed there and
-read the provider's notice for anything that is not.
+operators' website terms are examples, and they do not mention their open data feeds; the
+Hospital Authority, the Government Property Agency and the Customs and Excise Department's
+money service operator site have such notices too). If you build a commercial product, rely
+on the DATA.GOV.HK terms for the datasets listed there and read the provider's notice for
+anything that is not.
+
+`hk-food-safety` also reads the Centre for Food Safety's own RSS feed of alerts, which is not
+on DATA.GOV.HK, because the copy listed there has been months behind. The Centre's website
+notice forbids reproducing its content without written authorisation: summarise an alert and
+link to it.
 
 RTHK news feeds are not on DATA.GOV.HK. RTHK news content is copyright RTHK: show headlines
 with links, not full articles. RTHK's
@@ -263,6 +278,10 @@ If you build something on these skills, credit the data source in what you show 
 - Facility lists, trail closures, timetables and vacancy lists can be out of date. Check with
   the operator or department before relying on them.
 - Financial data is for information only and is not investment advice.
+- Food alerts cover only the newest alerts the Centre for Food Safety has published. A product
+  that is not listed is not thereby safe.
+- The register of money service operators and the camera, roadworks and clinic lists are
+  reference only. A name missing from a register is not proof that a business is unlicensed.
 - The software is provided "as is" under the MIT License, without warranty of any kind.
 
 ## Contributing

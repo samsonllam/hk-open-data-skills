@@ -1,12 +1,14 @@
 ---
 name: hk-finance
-description: Query Hong Kong financial, monetary and everyday banking data from the Hong Kong Monetary Authority (HKMA 金管局). Use when the user asks about HKD exchange rates, HIBOR interest rates for any tenor from overnight to 12 months (銀行同業拆息), interbank liquidity, aggregate balance or Hong Kong monetary statistics; where the nearest bank branch or ATM is (銀行分行 / 櫃員機), including ATMs that give out RMB or foreign currency; whether a website, email or message claiming to come from a bank has been reported as fraudulent (偽冒銀行網站 / 釣魚電郵 / 銀行騙案); where the Coin Cart is this week or in the coming weeks (收銀車); or whether an e-wallet or stored value facility operator holds an HKMA licence (儲值支付工具). Provides daily and monthly monetary statistics, the branch and ATM lists of retail banks, the HKMA list of reported bank scams, the coin collection schedule and the SVF licensee register.
+description: Query Hong Kong financial, monetary and everyday banking data from the Hong Kong Monetary Authority (HKMA 金管局). Use when the user asks about HKD exchange rates, HIBOR interest rates for any tenor from overnight to 12 months (銀行同業拆息), interbank liquidity, aggregate balance or Hong Kong monetary statistics; where the nearest bank branch or ATM is (銀行分行 / 櫃員機), including ATMs that give out RMB or foreign currency; whether a website, email or message claiming to come from a bank has been reported as fraudulent (偽冒銀行網站 / 釣魚電郵 / 銀行騙案); where the Coin Cart is this week or in the coming weeks (收銀車); whether an e-wallet or stored value facility operator holds an HKMA licence (儲值支付工具); or whether a money changer or remittance shop holds a Customs and Excise licence, and where licensed ones are nearby (找換店 / 匯款公司 / 金錢服務經營者牌照 / 有冇牌). Provides monetary statistics, retail bank branch and ATM lists, the HKMA list of reported bank scams, the coin collection schedule, and the SVF and money service operator registers.
 license: MIT
 ---
 
 # HK Finance Skill
 
 Query Hong Kong financial data from the HKMA (金管局) Open API. No API key needed.
+One section comes from another department: the register of licensed money changers and
+remittance companies is kept by the Customs and Excise Department.
 
 ## API Base
 
@@ -314,6 +316,122 @@ curl -s "https://api.hkma.gov.hk/public/bank-svf-info/register-svf-licensees?lan
 The register lists **company names**, not product names. An e-wallet's brand name may not
 appear: match on the operating company, and say so if you cannot tell which company runs a product.
 
+## Licensed Money Service Operators (找換店 / 匯款公司)
+
+Not HKMA data. The Customs and Excise Department (香港海關) licenses money service operators
+(MSO 金錢服務經營者) and publishes its register as one CSV file. In the department's Licensing Guide
+"a money service means a money changing service or a remittance service". No API key needed.
+
+```bash
+curl -s "https://eservices.customs.gov.hk/MSOS/wsrh/003s1?request_locale=en&format=csv"
+```
+
+About 230 KB and roughly a thousand rows, UTF-8 with a byte order mark, sorted by licensee name,
+updated daily. **One row per address**: a licensee with many shops has many rows.
+
+| Column | Meaning |
+|--------|---------|
+| `Name of Licensee (English)` | Name on the Business Registration Certificate, in capitals: a company (`AB POINT LIMITED`), a company with its trade name (`GLOBE CENTER LIMITED TRADING AS TRIP.COM CURRENCY EXCHANGE`) or, for a sole proprietor, a person's name |
+| `Name of Licensee (Chinese)` | Chinese name on the certificate (`匯點通有限公司`). Empty on about a third of the rows |
+| `Branch Name (English)`, `Branch Name (Chinese)` | Branch name on the certificate, which is the name a shop trades under (`KAM FAT EXCHANGE` / `金發找換店`). Empty on many rows, and on every correspondence address row |
+| `Address (English only)` | Address on the licence, in capitals, ending in `HONG KONG`, `KOWLOON` or `NEW TERRITORIES` |
+| `Address Type (English)`, `Address Type (Chinese)` | See below |
+| `As at (Date)` | `DD/MM/YYYY`, the same on every row: the data is "as at the end of this date". In every copy seen it was the day before the download, weekends included |
+
+| Address type | 中文 | Meaning |
+|--------------|------|---------|
+| `Specified Premises` | `指明處所` | "The particular premises used for operating money service" (data dictionary): a shop, counter or office where the licensee may serve customers |
+| `Correspondence Address` | `通訊地址` | The licensee has no specified premises. The Licensing Guide says a licence names every premises where the licensee may operate or, "in any other case, the correspondence address of the licensee"; its examples are door-to-door service, meeting customers at their office and transactions on mobile devices. An office address, not a registered shop |
+| `Temporary Premises` | `臨時處所` | In the data dictionary, without an explanation. Such rows come and go: two at Happy Valley Racecourse in the file as at 8 December 2026 and two at Sha Tin Racecourse as at 12 December 2026, none on the days between |
+
+A licensee has either specified premises, one row each, or a single correspondence address row.
+The one licensee seen with temporary premises also had specified premises.
+
+**Not in the register**: whether a licensee does money changing, remittance or both; licence
+number and expiry date; telephone; district; exchange rates and fees. Names often contain
+"exchange" or "remittance" (找換 / 匯款), which is a hint and not what the licence says.
+
+### Is this shop licensed?
+
+Search all four name columns: the name on a shop sign is usually the branch name, not the licensee.
+
+```bash
+NAME="{NAME}"     # any part of the shop or company name, English or Chinese
+curl -s "https://eservices.customs.gov.hk/MSOS/wsrh/003s1?request_locale=en&format=csv" | NAME="$NAME" python3 -c "
+import csv, os, re, sys
+def norm(text):
+    words = re.sub(r'[^0-9A-Z一-鿿]+', ' ', text.upper()).split()
+    return ' '.join(w for w in words if w not in ('LIMITED', 'LTD', 'COMPANY', 'CO'))
+needle = norm(os.environ['NAME'])
+rows = list(csv.reader(sys.stdin))[1:]
+hits = [r for r in rows if needle and any(needle in norm(v) for v in r[:4])]
+print('register as at', rows[0][7], '|', len(hits), 'matching rows')
+for r in hits[:20]:
+    print(r[0], r[1], '| branch:', r[2] or '-', r[3], '|', r[5], '|', r[4])
+"
+```
+
+`norm` ignores case, punctuation, stray spaces and the words Limited, Ltd, Company and Co, which
+the register spells both ways (`CO., LIMITED`, `CO LTD`, `COMPANY LIMITED`). If the full name finds
+nothing, retry with its most distinctive word, then compare the address.
+
+- **A match** means that licensee was on the register at the end of the `As at` date. Give the
+  licensee, the branch name, the address and that date. For a specified premises, check that
+  the address is the shop the user means: the licence covers the listed premises only
+- **No match does not prove a shop is unlicensed.** It may trade under a name the register does
+  not hold, the user may have a brand rather than the registered name, or the licence may be
+  newer than the `As at` date. Say the name was not found, and that the guide requires a licensee
+  to display its licence at its specified premises
+- **Some businesses need no MSO licence.** The Licensing Guide says the requirement "does not
+  apply to the Government nor to" an authorized institution under the Banking Ordinance, nor to
+  a licensed corporation, authorized insurer, insurance broker or agent, SVF licensee or
+  designated retail payment system operator whose money service is ancillary to its main
+  business. Its definition of money changing also leaves out exchange that is incidental to
+  another business, and a hotel counter that only buys foreign currency for Hong Kong dollars,
+  mainly for its guests. Such a business is not in this register; for an e-wallet use the SVF
+  register above
+- Do not call a business illegal on the strength of this list. For doubt about a particular
+  shop the department's enquiry line is 3742 7742 (msoenquiry@customs.gov.hk)
+
+`request_locale=zh_TW` returns the same rows (both name languages are in every file and the
+address stays English) with Chinese column headings and the date as `2026年12月11日`. `zh_CN`
+returns that same file and any other value the English one. Only `format=csv` exists: another
+value, or none, redirects (HTTP 302) to an error page. The content type is `document/csv`.
+
+### Licensed premises near a place
+
+The CSDI Portal publishes the register with coordinates, so it can be asked by distance:
+
+```bash
+# Licensed premises within 300 m of a point (longitude,latitude), nearest first
+curl -sG "https://portal.csdi.gov.hk/server/rest/services/common/customs_rcd_1635473247018_94930/FeatureServer/0/query?f=geojson" \
+  --data-urlencode "geometry=114.1694,22.3193" -d geometryType=esriGeometryPoint -d inSR=4326 \
+  -d distance=300 -d units=esriSRUnit_Meter \
+  --data-urlencode "where=Address_Type_English<>'Correspondence Address'" \
+  -d "outFields=Name_of_Licensee_English,Name_of_Licensee_Chinese,Branch_Name_English,Branch_Name_Chinese,Address_English_only,As_at_Date" | python3 -c "
+import json, math, sys
+lon0, lat0 = 114.1694, 22.3193
+def metres(lon, lat):
+    return math.hypot((lon - lon0) * 111200 * math.cos(math.radians(lat0)), (lat - lat0) * 111200)
+rows = json.load(sys.stdin)['features']
+for f in sorted(rows, key=lambda f: metres(*f['geometry']['coordinates']))[:8]:
+    p = f['properties']
+    print(round(metres(*f['geometry']['coordinates'])), 'm |', p['Branch_Name_Chinese'] or p['Branch_Name_English'] or p['Name_of_Licensee_English'], '|', p['Name_of_Licensee_English'], '|', p['Address_English_only'], '| as at', p['As_at_Date'])
+"
+```
+
+- Fields are the CSV columns with underscores (`Name_of_Licensee_English`, `Branch_Name_Chinese`,
+  `Address_English_only`, `Address_Type_English`, `Address_Type_Chinese`, `As_at_Date`) plus `latitude` and `longitude` (numbers)
+- An empty name is `null` here, not an empty string
+- `where` with `LIKE` is case-sensitive and the names are in capitals: `Name_of_Licensee_English LIKE '%GLOBAL EXCHANGE%'`
+- Positions are coarse and some are wrong: about half the rows share a point with another row,
+  and one point is shared by addresses in Causeway Bay and in Central. Always give the address,
+  and drop a result whose address is plainly in another area
+- The layer is a separate copy of the register: its `As_at_Date` has read a day later than the CSV's with the same
+  rows, and it lacked the two temporary premises rows the CSV had. For "is it licensed" use the CSV
+- A bad `where` returns `{"error": ...}` with HTTP 200, and a request without `f=` HTTP 403.
+  `hk-nearby` describes the CSDI query parameters in full
+
 ## Presentation Tips
 
 - Show rates with proper decimal places (HIBOR to 5dp, exchange rates to 4dp)
@@ -323,6 +441,8 @@ appear: match on the operating company, and say so if you cannot tell which comp
 - Branches and ATMs: bank, address, service hours and distance. Strip `;;` and `<br>` from the hours
 - Scam checks: say what the list is, the date of the newest record, and that a missing entry proves nothing
 - Coin Cart: district, address, the dates and the `remarks` line
+- Money service operators: licensee, branch name, address, address type and the `As at` date. Say what a
+  missing name does and does not mean, and never give a verdict the register cannot support
 - The best lending rate (最優惠利率) is in `hk-mortgage`
 - Other HKMA datasets are documented at [apidocs.hkma.gov.hk](https://apidocs.hkma.gov.hk/)
 
@@ -335,3 +455,9 @@ Source: Hong Kong Monetary Authority. Specifications:
 [Coin Cart](https://apidocs.hkma.gov.hk/documentation/coin-cart-schedule/),
 [SVF register](https://apidocs.hkma.gov.hk/documentation/bank-svf-info/register-svf-licensees/),
 [query parameters](https://apidocs.hkma.gov.hk/documentation/).
+
+Money service operators: Customs and Excise Department.
+[Data dictionary](https://www.customs.gov.hk/filemanager/common/pdf/msos_dict_en.pdf),
+[Licensing Guide](https://eservices.customs.gov.hk/MSOS/download/guideline/Licensing_Guide_en.pdf),
+[dataset page](https://data.gov.hk/en-data/dataset/hk-customs-ced_stat-msos). The coordinates come through the CSDI Portal, which asks
+users to name the Government and the CSDI Portal as the source ([terms](https://portal.csdi.gov.hk/csdi-webpage/doc/TNC)).

@@ -1,6 +1,6 @@
 ---
 name: hk-weather
-description: Query real-time Hong Kong weather data from the Hong Kong Observatory (HKO) open data. Use when the user asks about Hong Kong weather, temperature, rainfall, humidity, forecasts, typhoon signals, rainstorm warnings, weather warnings, UV index, sunrise or sunset times, the lunar calendar date, or any weather-related question specific to Hong Kong. Also use for readings at a named station or district: which area is hottest or coldest now (邊區最熱 / 邊度最凍), wind speed and gusts at a place (風大唔大), humidity, the Hong Kong Heat Index (暑熱指數), hourly rainfall by station, visibility (能見度) and lightning counts by region in the past hour (閃電 / 行雷); and for tides: predicted high and low tide times and heights, hourly tide heights and the latest measured sea level at Hong Kong tide stations (潮汐 / 潮漲 / 潮退 / 水位). Also triggers for questions about whether to bring an umbrella, what to wear, or outdoor activity planning in HK.
+description: Query real-time Hong Kong weather data from the Hong Kong Observatory (HKO) open data. Use when the user asks about Hong Kong weather, temperature, rainfall, humidity, forecasts, typhoon signals, rainstorm warnings, weather warnings, UV index, sunrise or sunset times, the lunar calendar date, or any weather-related question specific to Hong Kong. Also use for readings at a named station or district: which area is hottest or coldest now (邊區最熱 / 邊度最凍), wind speed and gusts at a place (風大唔大), humidity, the Hong Kong Heat Index (暑熱指數), hourly rainfall by station, visibility (能見度) and lightning counts by region in the past hour (閃電 / 行雷); and for tides: predicted high and low tide times and heights, hourly tide heights and the latest measured sea level at Hong Kong tide stations (潮汐 / 潮漲 / 潮退 / 水位); and for the Labour Department's Heat Stress at Work Warning (工作暑熱警告 / 黃色、紅色、黑色工作暑熱警告). Also triggers for questions about whether to bring an umbrella, what to wear, or outdoor activity planning in HK.
 license: MIT
 ---
 
@@ -37,6 +37,7 @@ Other sources in this skill, each with its own URL (sections below):
 | Visibility | `opendata.php?dataType=LTMV` | 10-minute mean visibility at a few stations |
 | High and low tide times, tide height by hour | `opendata.php?dataType=HLT` / `HHOT` | Predictions by tide station |
 | Sea level now | tide CSV files | Latest measured height at each tide station |
+| Heat Stress at Work Warning 工作暑熱警告 | `hsww.php` | Labour Department warning level (Amber, Red, Black), or `{}` |
 
 For earthquake data: `https://data.weather.gov.hk/weatherAPI/opendata/earthquake.php?dataType=qem&lang=en`
 
@@ -100,6 +101,35 @@ curl -s "https://data.weather.gov.hk/weatherAPI/opendata/weather.php?dataType=wa
 
 `actionCode: "CANCEL"` means the warning has just been cancelled, so do not report it as
 in force. See [references/api-endpoints.md](references/api-endpoints.md) for all warning codes.
+
+### Heat Stress at Work Warning 工作暑熱警告
+
+Issued by the Labour Department (勞工處) for people who work outdoors or indoors without air
+conditioning. The Observatory host serves it, but it is **not** in `warnsum` or `warningInfo`
+(their code lists in the HKO specification do not include it). Call it separately:
+
+```bash
+curl -s "https://data.weather.gov.hk/weatherAPI/opendata/hsww.php?lang=en"
+```
+
+`{}` when no warning is in force. Otherwise one object, `hsww`:
+
+`{ "hsww": { "desc": "A reminder from the Labour Department: Amber Heat Stress at Work Warning is in effect today at 11:00 am, …", "warningLevel": "AMBER", "actionCode": "ISSUE", "effectiveTime": "2020-05-15T11:00:00+08:00", "issueTime": "2020-05-15T10:55:00+08:00" } }`
+
+- `warningLevel` — `AMBER` 黃色, `RED` 紅色 or `BLACK` 黑色: heat stress in some work environments is
+  high, very high or extremely high. An empty string in a cancellation
+- `actionCode` — `ISSUE` or `CANCEL`. **A cancelled warning stays in the response for 60 minutes**
+  with `"actionCode": "CANCEL"`, so read `actionCode` before saying a warning is in force
+- `desc` — the message in the language of `lang` (`en`, `tc`, `sc`). A missing or unknown `lang`
+  is answered as English with HTTP 200 (seen in the file name of the response header)
+- `effectiveTime`, `issueTime` — ISO 8601 with `+08:00`. Quote `effectiveTime`
+- **Only `{}` has been seen live**: it was checked in December, and the DATA.GOV.HK archive keeps no
+  past copies of this URL. The `hsww` object, its fields and its values come from the specification,
+  whose examples are marked "NOT real data". The Chinese `desc` text was not seen
+- **It is not the Hong Kong Heat Index** (暑熱指數, in the regional files below). The index is a
+  reading published every 10 minutes all year; the warning is the Labour Department's decision
+  based on it. Never work out a level from the index: read it here. Thresholds and both examples:
+  [references/api-endpoints.md](references/api-endpoints.md#heat-stress-at-work-warning)
 
 ## Presentation Guidelines
 
@@ -204,7 +234,8 @@ dry bulb temperatures (0.80 Tnw + 0.05 Tg + 0.15 Ta) and advises that "the publi
 appropriate precautions when the index at King's Park reaches around 30 or above". The data
 dictionary gives no other scale, so do not invent risk bands. The WBGT dictionary gives the unit
 (°C) and no thresholds. The heat stress stations undergo brief maintenance every few weeks
-and their data can pause then.
+and their data can pause then. Whether a 工作暑熱警告 is in force is a different question: see
+[Heat Stress at Work Warning](#heat-stress-at-work-warning-工作暑熱警告).
 
 ### Lightning in the Past Hour 閃電次數
 
@@ -461,3 +492,5 @@ the [Observatory's latest tides](https://data.weather.gov.hk/weatherAPI/hko_data
 [UV index](https://data.weather.gov.hk/weatherAPI/hko_data/regional-weather/HKO_open_data_15min_uvindex_Documentation.pdf).
 The heat index formula and advice are from the Observatory's
 [Hong Kong Heat Index page](https://www.hko.gov.hk/en/wxinfo/ts/display_element_hkhi.htm).
+Heat Stress at Work Warning: Labour Department,
+[API data dictionary](https://data.weather.gov.hk/weatherAPI/doc/HSWW_API_Documentation.pdf).
