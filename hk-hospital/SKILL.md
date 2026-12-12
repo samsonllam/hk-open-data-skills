@@ -1,13 +1,14 @@
 ---
 name: hk-hospital
-description: Query real-time A&E (Accident & Emergency) waiting times at Hong Kong public hospitals from the Hospital Authority, the address and coordinates of every Hospital Authority hospital, and how long new cases wait for a first appointment at public specialist outpatient clinics. Use when the user asks about emergency room wait times, which hospital has the shortest queue, A&E waiting times (急症室輪候時間), the nearest A&E or public hospital, a public hospital's address, or how many weeks a new referral waits for a public specialist such as orthopaedics, eye, ENT, medicine, surgery, gynaecology, paediatrics or psychiatry (專科門診輪候 / 專科新症要排幾耐 / 骨科、眼科排期). Covers all 18 public hospitals with A&E services; specialist figures are by hospital cluster for the past 12 months, not a live queue.
+description: Query real-time A&E (Accident & Emergency) waiting times at Hong Kong public hospitals from the Hospital Authority, the address and coordinates of every public hospital, how long new cases wait for a first public specialist outpatient appointment, and the sessions of its family medicine clinics (formerly general out-patient clinics). Use when the user asks about emergency room wait times, which hospital has the shortest queue, A&E waiting times (急症室輪候時間), the nearest A&E or public hospital, a public hospital's address, how many weeks a new referral waits for a public specialist such as orthopaedics, eye, ENT, medicine, surgery, gynaecology, paediatrics or psychiatry (專科門診輪候 / 專科新症要排幾耐 / 骨科、眼科排期), or which public general out-patient clinic opens in the evening, on Sundays or public holidays (普通科門診 / 家庭醫學診所 / 街症 / 夜診). Covers all 18 public hospitals with A&E services; specialist figures are by cluster for the past 12 months, not a live queue; clinic quota is a four-week average, not places available.
 license: MIT
 ---
 
 # HK Hospital A&E Wait Times
 
-Query real-time emergency department waiting times from the Hospital Authority (醫管局), and its
-quarterly statistics on the wait for a first specialist outpatient appointment. No API key needed.
+Query real-time emergency department waiting times from the Hospital Authority (醫管局), its
+quarterly statistics on the wait for a first specialist outpatient appointment, and its weekly
+list of family medicine clinics (普通科門診) with their sessions and average quota. No API key needed.
 
 **If the user describes a life-threatening emergency, tell them to call 999 first.**
 Waiting times are estimates and are not medical advice.
@@ -172,7 +173,8 @@ reachable before recommending it.
 
 The same dataset has two sibling files with the same fields except `with_AE_service_*`:
 `https://www.ha.org.hk/opendata/facility-sop.json` (specialist outpatient clinics) and
-`https://www.ha.org.hk/opendata/facility-fmc.json` (family medicine clinics).
+`https://www.ha.org.hk/opendata/facility-fmc.json` (family medicine clinics, the former general
+out-patient clinics; used in the clinic quota section below).
 
 ## Specialist Outpatient Waiting Time for New Cases 專科門診新症輪候時間
 
@@ -311,7 +313,125 @@ answers HTTP 403 without one. To rank clusters, turn `Value` into a number with
 - The triage category is decided by the clinic's nurse and specialist doctor. Do not guess it for the user
 - The spreadsheet notes that Hong Kong Eye Hospital (Kowloon Central Cluster) has not booked stable
   new eye cases from other clusters since 3 January 2022
-- General outpatient clinics (普通科門診) and private hospitals are not in this dataset
+- General outpatient clinics (普通科門診, now Family Medicine Clinics) are not in this dataset: see
+  the next section. Private hospitals are not covered at all
+
+## Family Medicine Clinic Quota 家庭醫學診所（普通科門診）診症名額
+
+The Hospital Authority's general out-patient clinics (普通科門診, 街症) have been called Family
+Medicine Clinics (家庭醫學診所, FMC) since 11 October 2025, and its community health centres
+Family Medicine Integrated Centres (家庭醫學綜合中心). One file lists every clinic with its doctor
+consultation sessions and its **average** daily quota (診症名額 / 籌額) over the preceding four weeks.
+
+**The figure is not availability.** It is an average of past quota and it counts both episodic
+illness and chronic disease (follow-up) quota. It says nothing about places left today or
+tomorrow, so never answer "can I get an appointment" from it. The useful part for a patient is
+the session text: which clinics see patients in the evening (夜診), on Sundays and on public holidays.
+
+```bash
+# English
+curl -s "https://www.ha.org.hk/pas_gopc/pas_gopc_avg_quota_pdf/g0_9uo7a_p-en.json"
+# 繁體中文
+curl -s "https://www.ha.org.hk/pas_gopc/pas_gopc_avg_quota_pdf/g0_9uo7a_p-tc.json"
+# 简体中文
+curl -s "https://www.ha.org.hk/pas_gopc/pas_gopc_avg_quota_pdf/g0_9uo7a_p-sc.json"
+```
+
+A JSON array (about 25 KB), one object per clinic:
+
+```json
+{
+  "Period": { "from": "20261108", "to": "20261205" },
+  "District": "Tuen Mun",
+  "Clinic": "Tuen Mun Family Medicine Clinic",
+  "Doctor Consultation Sessions": "Mon to Fri (AM, PM and Evening) Sat (AM), Sun (AM) and Public Holiday",
+  "Monday": "506.0", "Tuesday": "431.3", "Wednesday": "429.0", "Thursday": "430.5",
+  "Friday": "431.3", "Saturday": "114.3", "Sunday": "76.5"
+}
+```
+
+- `Period.from` / `Period.to` — first and last day of the four weeks, `YYYYMMDD` **strings**. The
+  same on every row; in every copy checked it ran from a Sunday to a Saturday, 28 days
+- `District` — one of the 18 districts, spelled `Central & Western`, `Eastern`, `Islands`,
+  `Kowloon City`, `Kwai Tsing`, `Kwun Tong`, `North`, `Sai Kung`, `Sham Shui Po`, `Shatin`, `Southern`,
+  `Tai Po`, `Tsuen Wan`, `Tuen Mun`, `Wan Chai`, `Wong Tai Sin`, `Yau Tsim Mong`, `Yuen Long`
+  (`Shatin` is one word). The Chinese files add 區: `中西區`, `沙田區`, `觀塘區`
+- `Clinic` — clinic name. No clinic ID, address or phone number: see the join below
+- `Doctor Consultation Sessions` — the clinic's regular sessions as text, built from day names and
+  `AM` 上午, `PM` 下午, `Evening` 晚上, `Sun` 日 and `Public Holiday` 公眾假期. The Chinese file reads
+  `星期一至五(上午,下午及晚上) 星期六(上午)、日(上午)及公眾假期`. The file gives no clock times
+- `Monday` … `Sunday` — average quota for that weekday over the period: **text** with one decimal,
+  or `N/A` (`不適用` in the 繁體 file, `不适用` in the 简体 file) on a weekday without a session.
+  One figure for the whole day; it is not split by session, and the specification does not say
+  whether evening sessions are counted in it. It does note that quota on public holidays is not included
+- The keys are in English in all three files and the rows are in the same order; only `District`,
+  `Clinic`, the session text and `N/A` are translated
+
+### Clinics with evening, Sunday or holiday sessions
+
+The clinic list `facility-fmc.json` (see above) has the address and coordinates. Join on the name:
+`institution_eng` **starts with** `Clinic` (`institution_tc` in Chinese). An exact comparison
+misses clinics that have moved temporarily, because the list appends a note in brackets to the name.
+
+```bash
+python3 - <<'EOF'
+import json, urllib.request
+
+def load(url):
+    req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
+    return json.loads(urllib.request.urlopen(req).read().decode("utf-8-sig"))
+
+DISTRICT, WANT = "Kwun Tong", "Evening"     # WANT: "Evening", "Sun", "Public Holiday", or "" for every clinic
+rows = load("https://www.ha.org.hk/pas_gopc/pas_gopc_avg_quota_pdf/g0_9uo7a_p-en.json")
+places = load("https://www.ha.org.hk/opendata/facility-fmc.json")
+print("average quota for", rows[0]["Period"]["from"], "to", rows[0]["Period"]["to"])
+for r in rows:
+    if r["District"] == DISTRICT and WANT in r["Doctor Consultation Sessions"]:
+        p = next((p for p in places if p["institution_eng"].startswith(r["Clinic"])), {})
+        note = p.get("institution_eng", "")[len(r["Clinic"]):].strip()
+        print(r["Clinic"], "|", r["Doctor Consultation Sessions"], "|", p.get("address_eng"), "|", note)
+EOF
+```
+
+For Chinese output read the `-tc.json` file and match `晚上`, `日(` or `公眾假期`, with `District`
+such as `觀塘區` and the `_tc` fields of the clinic list. For "the nearest clinic open on Sunday",
+rank the matches by distance with `latitude` / `longitude` as in the A&E example.
+
+### Edge cases
+
+- **A clinic that has moved.** In `facility-fmc.json` its name carries the note, e.g.
+  `North Kwai Chung Family Medicine Clinic (Clinic service is temporarily relocated to …)`
+  (full-width brackets `（…）` in Chinese), while `address_*` and the coordinates still give the
+  original site. Print the note, as the recipe does
+- **A wrong path answers HTTP 200** with a small HTML page titled `404 Not Found`, not HTTP 404.
+  The path segment `g0_9uo7a_p` looks generated (archived copies show it unchanged since January
+  2025). If the body is not JSON, read the current address from the catalogue:
+  `curl -s "https://data.gov.hk/en-data/api/3/action/package_show?id=hospital-hadata-fmc-quota"`
+  (`result.resources[].url`)
+- The file is replaced weekly. The catalogue says every Monday; the copy read on Saturday
+  12 December 2026 was dated Tuesday 8 December and covered the four weeks to Saturday 5 December.
+  It has no timestamp of its own: state the period. The spreadsheet it is made from calls the
+  figures provisional
+- A few small clinics open on two or three weekdays only (`Tue (PM) Thu (AM)`) and read `N/A` on
+  the others. A clinic without Sunday sessions reads `N/A` for `Sunday`
+- The session text is the regular pattern. It does not show a closure for a holiday, a typhoon or
+  a rainstorm warning
+
+### How appointments are made
+
+From the Hospital Authority's
+[Family Medicine Clinics page](https://www.ha.org.hk/visitor/ha_visitor_index.asp?Content_ID=10052&Lang=ENG)
+(中文: the same address with `Lang=CHIB5`), not from this dataset:
+
+- Patients with an episodic illness reserve a consultation timeslot **available in the next 24
+  hours** through the FMC Telephone Appointment System (家庭醫學診所電話預約系統) or the "Book FMC"
+  (預約家庭醫學診所) function of the Hospital Authority's mobile app "HA Go"
+- Chronic disease patients who need follow-up are given the next appointment by clinic staff
+  after each consultation
+- From 15 August 2026 the telephone system only accepts calls from numbers with caller ID
+
+Neither booking channel is open data. This skill cannot see free timeslots or make a booking:
+send the user to those channels, and to that page for the clinics' telephone numbers.
 
 ## Presentation Guidelines
 
@@ -329,6 +449,9 @@ answers HTTP 403 without one. To rank clusters, turn `Value` into a number with
 - For specialist outpatient questions, give the three medians and the 90th percentile for the
   user's cluster and specialty, name the reporting period, and say it describes past bookings.
   Do not use the A&E colour scale for these: they are in weeks
+- For family medicine clinic (普通科門診) questions, give the clinic, its sessions and its address.
+  If you quote a quota figure, call it "average daily quota over the four weeks to …", never
+  places available, and say how appointments are booked
 
 Source: Hospital Authority. Field definitions follow the
 [Data Specification for A&E Waiting Time](https://www.ha.org.hk/opendata/Data-Specification-for-A&E-Waiting-Time-en.pdf),
@@ -337,3 +460,7 @@ and the [Data Specification for Waiting Time for New Case Booking for Specialist
 The specialist outpatient notes (90th percentile, triage, old clusters) are in the spreadsheet the JSON is made from:
 `https://www.ha.org.hk/opendata/sop/sop-waiting-time-en.xlsx`. Dataset page:
 [Waiting Time for New Case Booking for Specialist Outpatient Services](https://data.gov.hk/en-data/dataset/hospital-hadata-sop-waiting-time).
+Clinic quota: [Data Specification for FMC Quota](https://www.ha.org.hk/opendata/Data-Specification-for-FMC-Quota-en.pdf)
+and [dataset page](https://data.gov.hk/en-data/dataset/hospital-hadata-fmc-quota); the notes on
+episodic and chronic quota and on provisional figures are in the spreadsheet beside the JSON
+(the same address ending `-en.xlsx`).

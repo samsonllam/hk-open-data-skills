@@ -140,6 +140,79 @@ Icon numbers map to conditions:
 | 92 | Cool |
 | 93 | Cold |
 
+## Heat Stress at Work Warning
+
+```
+https://data.weather.gov.hk/weatherAPI/opendata/hsww.php?lang=en
+```
+
+工作暑熱警告, issued by the Labour Department and served from the Observatory host. It is a separate
+endpoint with its own specification (Heat Stress at Work Warning API Data Dictionary, v1.0, June
+2023): <https://data.weather.gov.hk/weatherAPI/doc/HSWW_API_Documentation.pdf>. It is not one of
+the `warnsum` / `warningInfo` codes above. `lang` is `en`, `tc` or `sc`.
+
+Everything in this section except the empty response comes from that specification and from the
+Labour Department's guidance notes. Only `{}` has been seen live (December 2026), and the
+DATA.GOV.HK historical archive holds no copies of this URL.
+
+The response is `{}` when no warning is in force and from 60 minutes after a cancellation.
+Otherwise it is `{ "hsww": { … } }`:
+
+| Field | Meaning |
+|-------|---------|
+| `desc` | Description of the warning, a string |
+| `warningLevel` | `AMBER`, `RED` or `BLACK`; an empty string in the cancellation example |
+| `actionCode` | `ISSUE` or `CANCEL` |
+| `effectiveTime` | Effective time, `YYYY-MM-DDThh:mm:ss+08:00` |
+| `issueTime` | Issue time, same format |
+
+The two examples in the specification, which it marks as samples and "NOT real data":
+
+```json
+{
+  "hsww": {
+    "desc": "A reminder from the Labour Department: Amber Heat Stress at Work Warning is in effect today at 11:00 am, indicating that the heat stress in some work environments is high. Please take appropriate heat preventive measures.",
+    "warningLevel": "AMBER",
+    "actionCode": "ISSUE",
+    "effectiveTime": "2020-05-15T11:00:00+08:00",
+    "issueTime": "2020-05-15T10:55:00+08:00"
+  }
+}
+```
+
+```json
+{
+  "hsww": {
+    "desc": "A reminder from the Labour Department: The Heat Stress at Work Warning has been cancelled today at 2:40 pm.",
+    "warningLevel": "",
+    "actionCode": "CANCEL",
+    "effectiveTime": "2020-05-15T14:40:00+08:00",
+    "issueTime": "2020-05-15T14:35:00+08:00"
+  }
+}
+```
+
+The levels, from the Labour Department's Guidance Notes on Prevention of Heat Stroke at Work
+(second edition, April 2024):
+
+| `warningLevel` | 級別 | Hong Kong Heat Index | Heat stress in certain work environments |
+|----------------|------|----------------------|------------------------------------------|
+| `AMBER` | 黃色工作暑熱警告 | 30 to below 32 | high 頗高 |
+| `RED` | 紅色工作暑熱警告 | 32 to below 34 | very high 甚高 |
+| `BLACK` | 黑色工作暑熱警告 | 34 or above | extremely high 極高 |
+
+The index in the table is the one measured at King's Park, but the level cannot be worked out
+from it. The guidance notes say the Labour Department also issues the matching warning when other
+stations show that level over many places, issues Amber whenever the Observatory's "Extremely Hot
+Weather" special alert is in force even if the index is below 30, and raises the level by one when
+measured temperatures over many places reach 35 °C or above. They also say the warning is updated
+every hour while it is in force. The API specification has no action code for an update and does
+not say how a change of level appears.
+
+The guidance notes, with the recommended rest breaks for each level:
+<https://www.labour.gov.hk/common/public/oh/Heat_Stress_GN_en.pdf> (English),
+<https://www.labour.gov.hk/common/public/oh/Heat_Stress_GN_tc.pdf> (中文).
+
 ## Astronomical, Tide, Climate and Regional Data
 
 Base: `https://data.weather.gov.hk/weatherAPI/opendata/opendata.php`

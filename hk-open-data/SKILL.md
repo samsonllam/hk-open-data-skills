@@ -1,6 +1,6 @@
 ---
 name: hk-open-data
-description: All-in-one Hong Kong open data skill covering weather and tides, air quality, public transport, ferries, flights, border crossings, traffic and journey times, parking and EV charging, locations and nearby public facilities, schools, A&E and specialist waiting times, news, supermarket and fuel prices, public housing, HKMA financial data, tax allowances, official statistics, government jobs, public holidays, leisure facilities, cultural events and hiking trails from official HK sources. Use when the user asks a general question about Hong Kong that spans several of these, when the single-topic hk-* skills are not installed, or when no skill covers the question and a dataset has to be found in the DATA.GOV.HK catalogue. Acts as a quick reference to every data source.
+description: All-in-one Hong Kong open data skill covering weather and tides, air quality, public transport, ferries, flights, border crossings, traffic and journey times, parking and EV charging, locations and nearby public facilities, schools, A&E and specialist waiting times, news, food alerts, supermarket and fuel prices, public housing, HKMA financial data, tax allowances, official statistics, government jobs, public holidays, leisure facilities, cultural events and hiking trails from official HK sources. Use when the user asks a general question about Hong Kong that spans several of these, when the single-topic hk-* skills are not installed, or when no skill covers the question and a dataset has to be found in the DATA.GOV.HK catalogue. Acts as a quick reference to every data source.
 license: MIT
 ---
 
@@ -19,6 +19,7 @@ station codes and edge cases. If one is installed, prefer it for anything detail
 | Weather, forecasts, warnings | HK Observatory | JSON | `hk-weather` |
 | Sunrise/sunset, lunar date, climate history | HK Observatory | JSON | `hk-weather` |
 | Readings by station, lightning, tides | HK Observatory, Marine Department | CSV/JSON | `hk-weather` |
+| Heat Stress at Work Warning | Labour Department | JSON | `hk-weather` |
 | Air Quality Health Index, pollutants | Environmental Protection Department | RSS/XML | `hk-air-quality` |
 | KMB, Citybus, GMB, NLB bus ETA | Transport operators | JSON | `hk-transport` |
 | MTR and Light Rail next train | MTR | JSON | `hk-transport` |
@@ -29,8 +30,10 @@ station codes and edge cases. If one is installed, prefer it for anything detail
 | Daily passenger counts at control points | Immigration Department | CSV | `hk-border` |
 | Visa-free access, visit visas, Immigration offices | Immigration Department | CSV | `hk-immigration` |
 | Special traffic news, journey times | Transport Department | XML | `hk-traffic` |
+| Roadworks, traffic camera pictures, speed camera sites | Transport Department | JSON/XML/CSV | `hk-traffic` |
 | Parking vacancy, metered spaces | Transport Department | JSON/CSV | `hk-parking` |
 | Public EV chargers | Environmental Protection Department | JSON | `hk-parking` |
+| Government office car parks: hours and fees | Government Property Agency | CSV | `hk-parking` |
 | Location search | Lands Department | JSON | `hk-geodata` |
 | Address lookup with coordinates | Digital Policy Office | JSON | `hk-geodata` |
 | Government facilities near a place | Departments via the CSDI Portal | GeoJSON | `hk-nearby` |
@@ -39,12 +42,15 @@ station codes and edge cases. If one is installed, prefer it for anything detail
 | Schools | Education Bureau | CSV/JSON | `hk-schools` |
 | A&E waiting times, hospital locations | Hospital Authority | JSON | `hk-hospital` |
 | Specialist outpatient waiting time | Hospital Authority | JSON | `hk-hospital` |
+| Family medicine (general out-patient) clinic sessions | Hospital Authority | JSON | `hk-hospital` |
+| Food alerts and allergy alerts | Centre for Food Safety | RSS/XML | `hk-food-safety` |
 | News headlines | RTHK | RSS/XML | `hk-news` |
 | Government press releases | Information Services Department | RSS/XML | `hk-news` |
 | Supermarket prices, fuel pump prices | Consumer Council | JSON | `hk-prices` |
-| Public housing income limits, estates | Housing Authority | JSON | `hk-housing` |
+| Public housing income limits, estates, HOS courts, shopping centres | Housing Authority | JSON | `hk-housing` |
 | HIBOR, exchange rates, liquidity | HKMA | JSON | `hk-finance` |
 | Bank branches, ATMs, reported bank scams, Coin Cart | HKMA | JSON | `hk-finance` |
+| Licensed money changers and remittance companies | Customs and Excise Department | CSV | `hk-finance` |
 | Mortgage statistics, best lending rate | HKMA | JSON | `hk-mortgage` |
 | Salaries tax allowances, deductions, rates | Inland Revenue Department | CSV | `hk-tax` |
 | Population, CPI, unemployment, GDP, trade, income | Census and Statistics Department | JSON | `hk-statistics` |
@@ -52,6 +58,7 @@ station codes and edge cases. If one is installed, prefer it for anything detail
 | Public holidays | 1823 | JSON | `hk-holidays` |
 | Sports centres, pools, courts | LCSD | JSON | `hk-facilities` |
 | Court booking sessions, recreation programmes | LCSD | JSON | `hk-facilities` |
+| Beach water quality, free library computers | Environmental Protection Department, LCSD | RSS/JSON | `hk-facilities` |
 | Cultural programmes, URBTIX events | LCSD | XML | `hk-events` |
 | Hiking trails, closed trails | Agriculture, Fisheries and Conservation Department | GeoJSON | `hk-hiking` |
 | Any other DATA.GOV.HK dataset | DATA.GOV.HK catalogue | JSON | see "Finding a Dataset That No Skill Covers" |
@@ -66,6 +73,8 @@ curl -s "https://data.weather.gov.hk/weatherAPI/opendata/weather.php?dataType=rh
 curl -s "https://data.weather.gov.hk/weatherAPI/opendata/weather.php?dataType=fnd&lang=en"
 # Warnings in force ({} = none)
 curl -s "https://data.weather.gov.hk/weatherAPI/opendata/weather.php?dataType=warnsum&lang=en"
+# Labour Department's Heat Stress at Work Warning 工作暑熱警告, not part of warnsum. {} = none; else hsww.warningLevel is AMBER, RED or BLACK
+curl -s "https://data.weather.gov.hk/weatherAPI/opendata/hsww.php?lang=en"
 ```
 `lang` is `en`, `tc` or `sc`.
 - `rhrread`: `temperature.data[]` and `humidity.data[]` are `{ place, value, unit }`, `rainfall.data[]`
@@ -191,6 +200,19 @@ Cross-Harbour Tunnel, Eastern Harbour Crossing and Western Harbour Crossing). It
 state (`1` congestion, `3` tunnel closed, `4` blank, `-1` no figure). Compare crossings only within the rows of one sign.
 Sign names are in `hk-traffic`. The XML has a default namespace: match as text.
 
+Roadworks, traffic cameras and speed camera sites:
+```bash
+# Highways Department works that close a lane on roads of 70 km/h or above, in progress or starting within 12 hours. [] = none
+curl -s "https://resource.data.one.gov.hk/td/roadworks-location/get_all_the_roadworks.json"
+# Traffic cameras (about 400 KB of XML; also _En, _Sc). The picture of a camera is https://tdcctv.data.one.gov.hk/{KEY}.JPG
+curl -s "https://static.data.gov.hk/td/traffic-snapshot-images/code/Traffic_Camera_Locations_Tc.xml"
+# Sites of speed enforcement camera housings, one sentence per site, no coordinates (they are in hk-traffic)
+curl -s "https://www.td.gov.hk/datagovhk_td/locations-of-sec/resources/locations_of_sec.csv"
+```
+- Roadworks: match a road against `roadname` and `locdesc`; `starttime` / `endtime` are Hong Kong time. Works on slower
+  roads are not listed, so no match is not "no roadworks"
+- Cameras: build the link from `key`, in capitals. A picture is not a congestion reading, and it can be stale or a "No Service" card
+
 ### Air quality
 ```bash
 curl -s "https://www.aqhi.gov.hk/epd/ddata/html/out/aqhi_ind_rss_Eng.xml"
@@ -270,6 +292,8 @@ curl -s "https://portal.csdi.gov.hk/server/rest/services/common/epd_rcd_16310803
   `ParkingMeterStatus` is `NU` (not in use)
 - EV chargers: counts per charger type are strings. Always send `outSR=4326`. How many chargers are free now is
   reported for under half of the sites, in a separate file described in `hk-parking`
+- Government office car parks open to the public (about twenty): `https://www.gpa.gov.hk/doc/psi/ds/psi-t-cp_ENG.csv` (`_TC`,
+  `_SC`) has opening hours, fees and EV charger counts as free text. Use the CSV: the `.json` twin is not valid JSON
 
 ### Hospital A&E
 ```bash
@@ -281,10 +305,21 @@ curl -s "https://www.ha.org.hk/opendata/aed/aedwtdata2-en.json"
 curl -s "https://www.ha.org.hk/opendata/facility-hosp.json"
 # Waiting time for a first specialist outpatient appointment, by cluster and specialty (Chinese: -tc, -sc)
 curl -s "https://www.ha.org.hk/opendata/sop/sop-waiting-time-en.json"
+# Family medicine clinics 普通科門診: session text (evening, Sunday, public holiday) and average daily quota (-tc, -sc)
+curl -s "https://www.ha.org.hk/pas_gopc/pas_gopc_avg_quota_pdf/g0_9uo7a_p-en.json"
 ```
 Specialist rows are long format: filter on `cluster`, `specialty`, `Category` and `Description`. `Value` is text such as
 `41 weeks`. "The Longest" waiting time is the 90th percentile. The figures cover the past 12 months and are refreshed
 quarterly: this is not a live queue. `www.ha.org.hk` answers HTTP 403 to Python's default User-Agent, so send one.
+The clinic quota is the average of the past four weeks, **not places available**: never present it as availability.
+
+### Food alerts (Centre for Food Safety)
+```bash
+# The Centre's RSS feed, then the DATA.GOV.HK copy, which can be months behind: read both (tc_chi / sc_chi for Chinese)
+curl -s "https://www.cfs.gov.hk/filemanager/foodalert/english/foodalert.xml" "https://www.cfs.gov.hk/filemanager/foodalert/english/foodalert_datagovhk.xml"
+```
+Each file holds the 10 newest alerts. `pubDate` is midnight Hong Kong time written as 16:00 GMT: add 8 hours for the
+date. The reason in full and the advice are on the linked page only. A product that is not in the feed is not cleared.
 
 ### News (RTHK)
 ```bash
@@ -309,9 +344,13 @@ Price Watch products have `name` and `brand` (`en`, `zh-Hant`, `zh-Hans`), `pric
 ```bash
 # Income and asset limits for a PRH application (add /tc/json for Chinese)
 curl -s "https://data.housingauthority.gov.hk/psi/rest/export/prh-inc-ast-lmt"
+# HOS / PSPS / GSH courts 居屋, about 225 KB, one row per court; shopping-centres in place of hos-courts for HA shopping centres
+curl -s "https://data.housingauthority.gov.hk/psi/rest/export/hos-courts"
 ```
 `data[]` rows have `inc_ast_lmt_type`, `family_size`, `income_limit` (per month), `asset_limit` and `effective_from`.
 There are three sets of limits (general, all-elderly, non-related elderly): match `inc_ast_lmt_type` exactly.
+Court keys are lower case (`estate_name`, `district_name`, `sold_under`, `year_of_completion`); `initial_sale_price` is
+the price range when first sold, not a current price.
 
 ### Finance (HKMA)
 ```bash
@@ -331,12 +370,15 @@ curl -s "https://api.hkma.gov.hk/public/bank-svf-info/banks-atm-locator?lang=tc&
 curl -s "https://api.hkma.gov.hk/public/bank-svf-info/fraudulent-bank-scams?lang=en&pagesize=10"
 # Coin Cart schedule for the coming weeks
 curl -s "https://api.hkma.gov.hk/public/coin-cart-schedule?lang=tc&sortby=start_date&sortorder=asc"
+# Customs and Excise register of licensed money service operators (money changers, remittance). About 230 KB CSV with a BOM
+curl -s "https://eservices.customs.gov.hk/MSOS/wsrh/003s1?request_locale=en&format=csv"
 ```
 - In the daily liquidity call, `hibor_fixing_1m` is the 1-month fixing but `hibor_overnight` is not the overnight
   fixing: for fixings use the all-tenor call
 - Scam list: addresses are written `hxxps://…[.]…`, several per record separated by `;`. A site that is not on the
   list is not thereby safe, and the list lags
 - Coin Cart: always show `remarks` (suspended days). Never read a full page of the ATM or branch list (about 600 KB)
+- Money service operators: one row per address, names in capitals. A missing name is not proof of no licence (see `hk-finance`)
 
 ### Tax (Inland Revenue Department)
 ```bash
@@ -373,6 +415,10 @@ curl -s "https://www.lcsd.gov.hk/datagovhk/facility/facility-sc.json"
 # Free booking sessions for today and the next 7 days, whole territory, 3 to 11 MB per file
 DATASET=badminton   # or basketball | volleyball | tennis | turf-soccer-pitch | activity-prog (classes and programmes)
 curl -s -o /tmp/smartplay-$DATASET.json "https://data.smartplay.lcsd.gov.hk/rest/cms/api/v1/publ/contents/open-data/$DATASET/file"
+# EPD beach water quality (tc, sc). The grade, 1 to 4, is in each item title: "... was rated as Good(Grade 1)". Few beaches in winter
+curl -s "https://cd.epic.epd.gov.hk/beachpsi/en/beach2.rss"
+# Free computer workstations at public libraries by session; [] after the last session. Without sizePerPage only 30 libraries come back
+curl -s "https://sls.hkpl.gov.hk/api/cfm-admin-service/open-api/library/selectLibraryPageInfoForPSI?language=en-US&sizePerPage=9999"
 ```
 - SmartPLAY files have no filter: download once, then filter on disk by date, venue and `int(Available_Courts) > 0`.
   Never print a whole file. Wait 10 seconds or more between calls to this host; a blocked call returns HTML

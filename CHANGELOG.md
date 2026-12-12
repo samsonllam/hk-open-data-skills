@@ -5,6 +5,42 @@ and versions follow the scheme in [CONTRIBUTING.md](CONTRIBUTING.md#releases).
 
 ## [Unreleased]
 
+### Added
+
+- **hk-food-safety** (new skill): food alerts and allergy alerts from the Centre for Food Safety, with product,
+  brand, batch and best-before date. It reads both the Centre's RSS feed and the DATA.GOV.HK copy, because the copy
+  has been months behind.
+- **hk-traffic**: Highways Department roadworks with lane closures on roads of 70 km/h or above (in progress or
+  starting within 12 hours), with a recipe for "roadworks on this road now or tonight" and what the list leaves out.
+- **hk-traffic**: traffic camera pictures. Find the cameras nearest a point or on a named road and link the picture.
+  Documents the "No Service" card, pictures that are stale under a fresh `Last-Modified`, and what an agent can and
+  cannot say from a picture.
+- **hk-traffic**: sites of speed enforcement camera housings, with coordinates from the department's CSDI layer.
+- **hk-housing**: profiles of the courts sold under the Home Ownership Scheme, the Private Sector Participation
+  Scheme and the Green Form scheme (district, sale phase, year of completion, blocks, flats, initial sale price),
+  and Housing Authority shopping centres with their car park operators.
+- **hk-finance**: the Customs and Excise register of licensed money service operators (money changers and
+  remittance companies), with a name lookup that ignores case and the spelling of Limited, what a missing name does
+  and does not mean, and a nearby search through the CSDI Portal.
+- **hk-hospital**: family medicine clinics (the former general out-patient clinics): consultation sessions and the
+  four-week average quota per clinic, joined to the clinic list, with how appointments are booked.
+- **hk-parking**: Government Property Agency car parks open for public use: opening hours, fees and EV charger
+  counts, with a name join to the vacancy data.
+- **hk-weather**: the Labour Department's Heat Stress at Work Warning (工作暑熱警告): level, action code and times,
+  and how it differs from the Hong Kong Heat Index.
+- **hk-facilities**: Environmental Protection Department beach water quality grades (泳灘水質), with the beach list
+  by season and how the names match the LCSD beaches file.
+- **hk-facilities**: free computer workstations at Hong Kong Public Libraries by session (圖書館電腦), including the
+  paging parameter needed to get every library.
+- `scripts/check_endpoints.py`: a contract check for every new call (100 to 117 checks).
+
+### Fixed
+
+- **hk-ferry**: Sun Ferry replaced its Mui Wo timetable file on 11 December 2026. The last column is now `remarks`
+  and times are 24-hour with the a.m./p.m. suffix kept. The timetable helper reads the new column name.
+- **hk-hiking**: the trail search compares English names without regard to case. The hiking layer now has a trail
+  whose name is not in capitals, which the search missed.
+
 ### Changed
 
 - The weekly and manually started endpoint check now runs with `--strict`: a host that answers 403, 429 or 5xx, or

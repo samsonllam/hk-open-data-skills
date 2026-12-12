@@ -1,17 +1,19 @@
 ---
 name: hk-facilities
-description: Find Hong Kong public sports and leisure facilities run by the Leisure and Cultural Services Department (LCSD), check which courts and pitches still have free sessions in the SmartPLAY booking system, and search LCSD recreation and sports programmes. Use when the user asks about sports centres, fitness rooms, swimming pools, beaches, sports grounds, tennis or basketball courts, soccer pitches, barbecue sites or other public recreational venues in Hong Kong, including where they are, opening hours and phone numbers; whether a badminton, basketball, volleyball or tennis court or a turf soccer pitch can still be booked today or in the next 7 days (訂場 / 羽毛球場 / 籃球場 / 網球場 / 足球場 / 有冇場); or about LCSD classes and activities with fee, quota, places left and enrolment dates (康體活動 / 興趣班 / 太極班 / 游泳班 / 報名 / 抽籤).
+description: Find Hong Kong public sports and leisure facilities run by the Leisure and Cultural Services Department (LCSD), check which courts and pitches still have free sessions in the SmartPLAY booking system, and search LCSD recreation and sports programmes. Use when the user asks about sports centres, fitness rooms, swimming pools, beaches, sports grounds, tennis or basketball courts, soccer pitches, barbecue sites or other public recreational venues in Hong Kong, including where they are, opening hours and phone numbers; whether a badminton, basketball, volleyball or tennis court or a turf soccer pitch can still be booked today or in the next 7 days (訂場 / 羽毛球場 / 籃球場 / 網球場 / 足球場 / 有冇場); about LCSD classes and activities with fee, quota, places left and enrolment dates (康體活動 / 興趣班 / 太極班 / 游泳班 / 報名 / 抽籤); how clean the water is at a beach, from the Environmental Protection Department's grading (泳灘水質 / 邊個沙灘水質好); or whether a public library has a free computer workstation (圖書館電腦 / 上網電腦有冇位).
 license: MIT
 ---
 
 # HK Facilities Skill
 
-LCSD (康樂及文化事務署) public sports and leisure facilities. No API key needed. Three kinds of data:
+LCSD (康樂及文化事務署) public sports and leisure facilities. No API key needed. Five kinds of data:
 
 - **Where the facilities are**: one file per facility type (below)
 - **Which sessions are still free to book**: [Booking Availability](#booking-availability-smartplay)
   (badminton, basketball, volleyball, tennis and turf soccer pitches only)
 - **Classes and activities**: [Recreation and Sports Programmes](#recreation-and-sports-programmes)
+- **How clean the water is at a beach**: [Beach Water Quality](#beach-water-quality-泳灘水質)
+- **Free computers at public libraries**: [Library Computers](#library-computers-圖書館電腦)
 
 ## Datasets
 
@@ -405,6 +407,67 @@ for r in json.loads(raw):
 EOF
 ```
 
+## Beach Water Quality 泳灘水質
+
+The Environmental Protection Department (EPD 環境保護署) grades each beach from the E. coli level in
+its water. One small RSS feed per language (`en`, `tc` or `sc` in the path) holds every graded beach:
+
+```bash
+curl -s "https://cd.epic.epd.gov.hk/beachpsi/en/beach2.rss" | python3 -c "
+import re, sys
+body = sys.stdin.buffer.read().decode('utf-8-sig')
+if '<rss' not in body:
+    sys.exit('Not the feed: ' + body[:80])
+print('feed built', re.search(r'<pubDate>(.*?)</pubDate>', body).group(1), 'Hong Kong time')
+for name, rating in re.findall(r'<item>\s*<title>(.*?)(?: water quality was rated as |的水質被評為|的水质被评为)(.*?)</title>', body):
+    grade = re.search(r'Grade (\d)|([一二三四])[級级]', rating)
+    print((grade.group(1) or ' 一二三四'.index(grade.group(2))) if grade else '-', '|', rating, '|', name.strip())
+"
+```
+
+- **The grade is only in the item title**: `Casam Beach water quality was rated as Good(Grade 1)`,
+  in Chinese `更生灣泳灘的水質被評為良好(一級)`. The ratings are `Good(Grade 1)` 良好(一級), `Fair(Grade 2)`
+  一般(二級), `Poor(Grade 3)` 欠佳(三級) and `Very Poor(Grade 4)` 極差(四級). EPD advises swimmers to avoid
+  Grade 4 beaches until the water improves. One archived title had no number: `Good(Not graded in winter months)`
+- **`pubDate` is not a sampling date.** It is when the feed was last rebuilt, the same on every
+  item, in Hong Kong time with no zone (`Fri, 11 Dec 2026 14:41:07`). Results are generally posted
+  within 48 hours of sampling. Say "latest grading" and give that time, not "today's"
+- **The list is short outside the bathing season**: in 2026 it held 40 beaches from April to October,
+  about 10 in March and November and 6 from December to February. A beach not in the feed has no grade
+- **Water quality only.** Neither this feed nor the `beaches` file above says whether a beach is
+  open, has lifeguards, flies a red flag or has a shark net
+- English names can end with a space. After `.strip()` they equal `NAME_EN` in the `beaches` file
+  (Chinese names equal `NAME_TC`), except Discovery Bay Tai Pak Beach, which that file lacks
+
+For 邊個沙灘水質好 list the Grade 1 beaches. Beach codes, coordinates, seasons, error pages: [references/beach-water-quality.md](references/beach-water-quality.md).
+
+## Library Computers 圖書館電腦
+
+Free computer workstations at Hong Kong Public Libraries (香港公共圖書館), by one-hour session:
+
+```bash
+curl -s "https://sls.hkpl.gov.hk/api/cfm-admin-service/open-api/library/selectLibraryPageInfoForPSI?language=en-US&sizePerPage=9999"
+```
+
+A JSON array, one object per library: `{ libraryCode, libraryDisplayName, district, address, telephone, email, isOpen, lastUpdateDate, sessionList: [ { sessionStart, sessionEnd, workstationGroup: [ { groupId, groupName, availableWktNumber } ] } ] }`
+
+- **Send `sizePerPage=9999`.** Without it only the first 30 libraries come back, and nothing says
+  that more exist. Add `&libraryCode={CODE}` for one library (`HKCL` is the Hong Kong Central Library)
+- `language` is exactly `en-US`, `zh-HK` (the default) or `zh-CN`. Any other value (`en`, `tc`) returns `null` names
+- `sessionList` holds **at most two one-hour sessions of today**: the current one and the next while
+  the library is open (`isOpen`); from midnight until it opens, the day's first two, with `isOpen`
+  `false`; `[]` after the last session (every real library from 22:00 to midnight on a Saturday)
+- `availableWktNumber` — workstations not yet taken in that group for that session (`0` occurs).
+  A group is an area or kind of workstation (`G/F Children's Library`, `1/F Multimedia Library`):
+  give the count with its group name, since not every group is an internet computer. `workstationGroup` can be `[]`
+- Times are `YYYY-MM-DD hh:mm:ss`, Hong Kong time, no zone. `lastUpdateDate` is when the answer was
+  built; the same answer is served for 10 minutes
+- **An open library was not seen.** The calls were made on a Saturday night and just after midnight,
+  and the DATA.GOV.HK archive keeps no copies: the daytime behaviour is from the specification
+- Skip `MKL` (`Mock Library` 模擬圖書館), a test entry that reports open at night with empty groups
+- A library that is not in the response has no data here, which is not the same as no computers.
+  Parameters, error answers and untidy values: [references/library-computers.md](references/library-computers.md)
+
 ## Tips
 
 - Pick the dataset from what the user asks for: "gym" → `fitrm`, "swimming" → `swimming-pools`
@@ -433,3 +496,4 @@ files use the same fields),
 [community recreation and sports programmes](https://www.lcsd.gov.hk/datagovhk/prog/smartplay_prog_data_dictionary.pdf).
 Dataset pages: [badminton sessions](https://data.gov.hk/en-data/dataset/hk-lcsd-facility-facility-bmtcvenue),
 [programmes](https://data.gov.hk/en-data/dataset/hk-lcsd-prog-smartplay-prog).
+Environmental Protection Department: [beach water quality grading feed](https://cd.epic.epd.gov.hk/beachpsi/beach_water_quality_grading_rss_data_dictionary_en.pdf). Library computers: [data specification](https://www.hkpl.gov.hk/en/common/others/gov-data/data-dictionaries/Data_Dictionary_for_AOC_EN_v1.0.pdf).
