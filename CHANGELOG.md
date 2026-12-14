@@ -5,6 +5,8 @@ and versions follow the scheme in [CONTRIBUTING.md](CONTRIBUTING.md#releases).
 
 ## [Unreleased]
 
+## [1.3.1] - 2026-12-15
+
 ### Fixed
 
 - **hk-hospital**: `to_minutes()` now reads the Chinese wait times (`分鐘`, `小時`, `少於 15 分鐘`), so it works on the
