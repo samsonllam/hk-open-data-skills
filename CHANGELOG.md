@@ -5,6 +5,13 @@ and versions follow the scheme in [CONTRIBUTING.md](CONTRIBUTING.md#releases).
 
 ## [Unreleased]
 
+### Fixed
+
+- **hk-finance**: Coin Cart schedule weeks with no service (Lunar New Year 2027) come with `address: null` and the
+  notice `Service suspended` / `暫停服務` in `district`. The skill now says so and what to tell the user, and the
+  weekly check accepts such a row instead of failing on it. Also documents that a cart can have two shorter records
+  in one week and that `district` can carry trailing spaces.
+
 ## [1.3.0] - 2026-12-13
 
 ### Added

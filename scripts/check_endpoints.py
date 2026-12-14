@@ -2750,7 +2750,14 @@ def _():
         need(re.fullmatch(ISO_DATE, r["start_date"]) and re.fullmatch(ISO_DATE, r["end_date"]) and r["start_date"] <= r["end_date"],
              f"dates: {r['start_date']} to {r['end_date']}")
         need(isinstance(r["cart_no"], int), f"cart_no {r['cart_no']!r} is not a number")
-        need(r["district"] and r["address"], "district or address is empty")
+        need(r["district"] and r["district"].strip(), "district is empty")
+        if r["address"] is None:
+            # A week the cart does not run (Lunar New Year 2027): `district` holds the notice
+            # (`Service suspended`), `address` is null and `remarks` gives the reason.
+            need(r["remarks"] and r["latitude"] is None and r["longitude"] is None,
+                 f"null address without a reason or with coordinates: {r}")
+        else:
+            need(r["address"].strip(), "address is empty")
         if r["latitude"] is not None or r["longitude"] is not None:
             need(isinstance(r["latitude"], (int, float)) and in_hong_kong(r["latitude"], r["longitude"]), f"coordinates {r['latitude']},{r['longitude']}")
     starts = [r["start_date"] for r in recs]
