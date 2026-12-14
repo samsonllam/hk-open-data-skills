@@ -57,11 +57,24 @@ Every value is a text string, not a number.
   in hours, rounded up to the nearest 0.5 hour
 - `manageT1case` / `manageT2case` — Whether the department is **currently handling** a category I / II
   case: `Y`, `N` or `N/A`. A `Y` means staff are busy with critical patients, so lower categories may wait longer
-- `updateTime` — Last update, `D/M/YYYY h:mmAM/PM` in Hong Kong time
+- `updateTime` — Last update, in Hong Kong time. The format depends on the language file (see below)
 
-**Special value**: `t1wt` and `t2wt` can be the text `"Managing multiple resuscitation cases"`
-instead of a time (with `manageT1case` / `manageT2case` set to `N/A`). Report it as-is and warn
-that waits at that hospital will be long.
+**The three language files differ in their text values.** The shape is the same, the strings are not:
+
+| | `en` | `tc` | `sc` |
+|---|---|---|---|
+| `updateTime` | `15/12/2026 1:45AM` (`D/M/YYYY h:mmAM/PM`) | `2026年12月15日 上午12時00分` | `2026年12月15日 上午1时45分` |
+| `manageT1case` / `manageT2case` | `Y` / `N` / `N/A` | `是` / `否` / `不適用` | `是` / `否` / `不适用` |
+| Time units | `minute(s)`, `hour(s)` (`1 hour`, `1.5 hours`) | `分鐘`, `小時` | `分钟`, `小时` |
+| Under 15 minutes | `less than 15 minutes` | `少於 15 分鐘` | `少于 15 分钟` |
+| Special value | `Managing multiple resuscitation cases` | `多名病人正在搶救中` | `多名病人正在抢救中` |
+
+`updateTime` is not zero-padded in English and a Chinese one has the 上午 / 下午 (am / pm) marker in front
+of the hour, so do not parse it with one fixed pattern. If in doubt, show it as the file gives it.
+
+**Special value**: `t1wt` and `t2wt` can be the "managing multiple resuscitation cases" text
+instead of a time (with `manageT1case` / `manageT2case` set to `N/A` / `不適用`). Report it as-is and warn
+that waits at that hospital will be long. The other columns (`t3p50` and so on) still hold normal times.
 
 ## Parsing Wait Times
 
@@ -69,12 +82,45 @@ that waits at that hospital will be long.
 import re
 
 def to_minutes(text):
-    """'18 minutes' -> 18, '1.5 hours' -> 90, 'less than 15 minutes' -> 15, otherwise None."""
-    m = re.search(r'([\d.]+)\s*(minute|hour)', text)
+    """'18 minutes' / '18 分鐘' -> 18, '1.5 hours' / '2 小時' -> 90 / 120,
+    'less than 15 minutes' / '少於 15 分鐘' -> 15, otherwise None."""
+    m = re.search(r'([\d.]+)\s*(minute|hour|分鐘|分钟|小時|小时)', text)
     if not m:
         return None
-    return float(m.group(1)) * (60 if m.group(2) == 'hour' else 1)
+    return float(m.group(1)) * (60 if m.group(2) in ('hour', '小時', '小时') else 1)
 ```
+
+## Ranking All 18 Hospitals
+
+For "which A&E has the shortest wait, list them all", the data holds **waiting times, not the number of
+people waiting**. Say that in the answer if the user asked about people or the queue.
+
+Pick the column from how the user describes the case, then sort ascending on `to_minutes`:
+
+| User says | Sort by, then tie-break by |
+|---|---|
+| Nothing about severity, "urgent", "serious", "最短" | `t3p50`, then `t3p95`, then `t45p50` |
+| "Not serious", "minor", "輕微", "唔係好嚴重" | `t45p50`, then `t45p95`, then `t3p50` |
+
+(Several hospitals often share a `t3p50`, so without a tie-break their order is arbitrary. If they
+still tie, keep the order of the feed.) Put a value that `to_minutes` cannot
+read last and say so. The two orders differ a lot, so state which column you used.
+
+```python
+def rank(waits, minor=False):
+    cols = ("t45p50", "t45p95", "t3p50") if minor else ("t3p50", "t3p95", "t45p50")
+    def sort_key(h):
+        return tuple(to_minutes(h[c]) if to_minutes(h[c]) is not None else float("inf") for c in cols)
+    return sorted(waits, key=sort_key)
+```
+
+- Keep all 18 in the list when asked for all 18, but mark St John Hospital (長洲醫院, Cheung Chau). It often shows
+  `0` and would be first, yet it is only a choice for someone on the island. Never name it as the best option
+  for anyone else.
+- Mark a hospital whose `t1wt` / `t2wt` is the resuscitation text, or whose `manageT1case` / `manageT2case`
+  is `Y` / `是`: its listed wait is more likely to grow.
+- Show the median (`p50`) and the `p95` of the column you ranked by, and the `updateTime` as the file gives it.
+- If the user may be in danger, say 999 first; a ranked list is not advice on where to go.
 
 ## 18 Public Hospitals with A&E
 
@@ -145,27 +191,8 @@ The file has no timestamp. The Hospital Authority updates it quarterly.
 Join on the hospital name. The Chinese names match exactly (`hospName` in `aedwtdata2-tc.json`
 against `institution_tc`). In English one name is punctuated differently: the waiting time
 feed says `St John Hospital` and this list says `St. John Hospital`. Strip punctuation before
-comparing:
-
-```python
-import json, math, re, urllib.request
-
-def load(url):
-    # www.ha.org.hk answers HTTP 403 to Python's default User-Agent, so send one.
-    req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
-    return json.loads(urllib.request.urlopen(req).read().decode("utf-8-sig"))
-
-def key(name):
-    return re.sub(r"[^a-z0-9]", "", name.lower())
-
-waits = {key(h["hospName"]): h for h in load("https://www.ha.org.hk/opendata/aed/aedwtdata2-en.json")["waitTime"]}
-here = (22.4445, 114.1705)   # the user's latitude, longitude
-for h in load("https://www.ha.org.hk/opendata/facility-hosp.json"):
-    if h["with_AE_service_eng"] == "Yes":
-        metres = math.hypot((h["latitude"] - here[0]) * 110767, (h["longitude"] - here[1]) * 103003)
-        w = waits.get(key(h["institution_eng"]), {})
-        print(round(metres / 1000, 1), "km", h["institution_eng"], "|", w.get("t3p50"), "|", w.get("t45p50"))
-```
+comparing. The full script (load both files, filter on `with_AE_service_eng == "Yes"`, straight-line distance,
+print the waits) is in [references/nearest-ae.md](references/nearest-ae.md).
 
 The distance is a straight line. St John Hospital is on Cheung Chau and Hong Kong Island
 hospitals are across the harbour from Kowloon, so check that the nearest one is actually
@@ -436,6 +463,7 @@ send the user to those channels, and to that page for the clinics' telephone num
 ## Presentation Guidelines
 
 - Most people asking are category III–V patients: sort by `t3p50`, or by `t45p50` for minor complaints
+  (tie-breaks and the full list: "Ranking All 18 Hospitals")
 - Show both the median (`p50`) and the long tail (`p95`)
 - A wait of `0 minute` / `0 hour` means nobody is waiting. St John Hospital is on Cheung Chau,
   so it often shows zero: do not recommend it to someone who is not on the island

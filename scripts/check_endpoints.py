@@ -144,6 +144,17 @@ def first(lst, where: str):
     return lst[0]
 
 
+def latest_archive_stamp(target: str, where: str) -> str:
+    """First snapshot time on the most recent day (up to a week back) that the DATA.GOV.HK archive holds.
+    The archive can lag: on 2026-12-15 yesterday had no versions while the day before had 45."""
+    for back in range(1, 8):
+        day = HK_TODAY - dt.timedelta(days=back)
+        versions = fetch_json(f"https://api.data.gov.hk/v1/historical-archive/list-file-versions?url={target}&start={day:%Y%m%d}&end={day:%Y%m%d}")
+        if versions.get("timestamps"):
+            return versions["timestamps"][0]
+    need(False, f"{where}: the archive has no version in the past 7 days")
+
+
 def in_hong_kong(lat, lon) -> bool:
     """True for a WGS84 position inside Hong Kong. Accepts numbers or numeric strings."""
     return 22.1 < float(lat) < 22.6 and 113.8 < float(lon) < 114.5
@@ -522,7 +533,29 @@ def _():
         need(15 <= len(d["waitTime"]) <= 22, f"{lang}: {len(d['waitTime'])} hospitals")
         for h in d["waitTime"]:
             has_keys(h, ["hospName", "t1wt", "manageT1case", "t2wt", "manageT2case", "t3p50", "t3p95", "t45p50", "t45p95"], h.get("hospName", "?"))
-    listed = (ROOT / "hk-hospital" / "SKILL.md").read_text(encoding="utf-8")
+    # The skill's to_minutes() must read every wait in every language, and the documented text values must hold.
+    skill_md = (ROOT / "hk-hospital" / "SKILL.md").read_text(encoding="utf-8")
+    code = re.search(r"def to_minutes\(text\):.*?\n(?=```)", skill_md, re.S)
+    need(code, "to_minutes() is no longer in hk-hospital/SKILL.md")
+    ns: dict = {"re": re}
+    exec(code.group(0), ns)  # noqa: S102 - our own documentation snippet
+    special = {"en": "Managing multiple resuscitation cases", "tc": "多名病人正在搶救中", "sc": "多名病人正在抢救中"}
+    flags = {"en": {"Y", "N", "N/A"}, "tc": {"是", "否", "不適用"}, "sc": {"是", "否", "不适用"}}
+    stamps = {
+        "en": r"\d{1,2}/\d{1,2}/\d{4} \d{1,2}:\d\d(AM|PM)",
+        "tc": r"\d{4}年\d{1,2}月\d{1,2}日 (上午|下午)\d{1,2}時\d\d分",
+        "sc": r"\d{4}年\d{1,2}月\d{1,2}日 (上午|下午)\d{1,2}时\d\d分",
+    }
+    for lang in ("en", "tc", "sc"):
+        d = fetch_json(f"https://www.ha.org.hk/opendata/aed/aedwtdata2-{lang}.json")
+        need(re.fullmatch(stamps[lang], d["updateTime"]), f"{lang}: updateTime {d['updateTime']!r} does not match the documented format")
+        for h in d["waitTime"]:
+            for col in ("t3p50", "t3p95", "t45p50", "t45p95"):
+                need(ns["to_minutes"](h[col]) is not None, f"{lang}: to_minutes cannot read {h['hospName']} {col} {h[col]!r}")
+            for col in ("t1wt", "t2wt"):
+                need(h[col] == special[lang] or ns["to_minutes"](h[col]) is not None, f"{lang}: {h['hospName']} {col} {h[col]!r} is neither a time nor the documented special value")
+            need({h["manageT1case"], h["manageT2case"]} <= flags[lang], f"{lang}: undocumented manage flag {h['manageT1case']!r}/{h['manageT2case']!r}")
+    listed = skill_md
     en = fetch_json("https://www.ha.org.hk/opendata/aed/aedwtdata2-en.json")["waitTime"]
     missing = [h["hospName"] for h in en if h["hospName"] not in listed]
     need(not missing, f"hospitals returned by the API but not listed in the skill: {missing}")
@@ -756,9 +789,7 @@ def _():
             need(xml_value(m, "CONTENT_EN") and xml_value(m, "CONTENT_CN"), "CONTENT_EN or CONTENT_CN is empty")
     # The skill sends agents to the archive for earlier announcements.
     target = urllib.parse.quote("https://www.td.gov.hk/tc/special_news/trafficnews.xml", safe="")
-    day = HK_TODAY - dt.timedelta(days=1)
-    versions = fetch_json(f"https://api.data.gov.hk/v1/historical-archive/list-file-versions?url={target}&start={day:%Y%m%d}&end={day:%Y%m%d}")
-    stamp = first(versions.get("timestamps"), "archived traffic news versions")
+    stamp = latest_archive_stamp(target, "archived traffic news versions")
     old = fetch_text(f"https://api.data.gov.hk/v1/historical-archive/get-file?url={target}&time={stamp}")
     need(xml_items(old, "message"), "archived traffic news snapshot has no <message>")
 
@@ -967,9 +998,7 @@ def _():
     need({"CH", "EH", "WH"} <= destinations, f"a harbour crossing is missing from the feed: {sorted(destinations)}")
     # The skill sends agents to the archive for other hours and days.
     target = urllib.parse.quote(JTI_FEED, safe="")
-    day = HK_TODAY - dt.timedelta(days=1)
-    versions = fetch_json(f"https://api.data.gov.hk/v1/historical-archive/list-file-versions?url={target}&start={day:%Y%m%d}&end={day:%Y%m%d}")
-    stamp = first(versions.get("timestamps"), "archived journey time versions")
+    stamp = latest_archive_stamp(target, "archived journey time versions")
     old = fetch_text(f"https://api.data.gov.hk/v1/historical-archive/get-file?url={target}&time={stamp}")
     need(xml_items(old, "jtis_journey_time"), "archived journey time snapshot has no <jtis_journey_time>")
 
