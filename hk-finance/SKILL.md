@@ -283,15 +283,21 @@ Where each of the HKMA's Coin Carts (coin collection vehicles) is parked, week b
 API holds the current week and the next few weeks only; the HKMA web page shows a longer schedule.
 
 **Response fields**:
-- `start_date`, `end_date` — Start and end date of the stay (`YYYY-MM-DD`). Each record seen ran from a Monday to the Sunday
+- `start_date`, `end_date` — Start and end date of the stay (`YYYY-MM-DD`). Usually Monday to Sunday, but a cart
+  can move mid-week, so one cart may have two shorter records in a week
 - `cart_no` — Which vehicle (a number)
-- `district` — District, e.g. `Central and Western District` / `中西區`
-- `address` — Where it parks. A `;` marks a line break
+- `district` — District, e.g. `Central and Western District` / `中西區`. May carry trailing spaces: trim it.
+  In a week with no service it holds the notice instead (`Service suspended` / `暫停服務`)
+- `address` — Where it parks. A `;` marks a line break. `null` in a week with no service
 - `latitude`, `longitude` — Numbers, or `null`. In December 2026 only the current week's
   records had coordinates
 - `remarks` — Days without service, e.g. `Service suspended on Wednesday 9 December` /
   `12月9日星期三暫停`. Always show it
 
+- **A record with `address: null` is a week the cart does not run**, not a bad row. The week of 8 to 14 February
+  2027 (Lunar New Year and maintenance) is listed this way for both carts, with `latitude`/`longitude` `null`
+  and the reason in `remarks`. Do not print it as a location or a district. Say the cart is not in service
+  that week and quote `remarks`; if every cart is suspended on the date asked, say there is no Coin Cart that day
 - Without `sortby` the **latest** week comes first, so the first record is not this week
 - This week's records are the ones where `start_date` <= today <= `end_date` (Hong Kong date)
 - Service hours and the coins accepted are not in the data. Point the user to the
