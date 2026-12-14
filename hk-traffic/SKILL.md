@@ -136,7 +136,8 @@ announcement says, plus the caveat in step 4 above.
 
 For **past days** the DATA.GOV.HK historical archive keeps the snapshots. It ends at
 yesterday: a request that includes today is refused with
-`REQUEST ERROR: invalid end parameter (later than yesterday)`.
+`REQUEST ERROR: invalid end parameter (later than yesterday)`. The archive can lag: yesterday may
+return `"version-count": 0`, so step back a day until `timestamps` is not empty.
 
 ```bash
 # Snapshot times for one past day (URL-encoded resource URL, dates as YYYYMMDD)

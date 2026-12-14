@@ -7,6 +7,15 @@ and versions follow the scheme in [CONTRIBUTING.md](CONTRIBUTING.md#releases).
 
 ### Fixed
 
+- **hk-hospital**: `to_minutes()` now reads the Chinese wait times (`分鐘`, `小時`, `少於 15 分鐘`), so it works on the
+  `tc` and `sc` files the skill tells agents to use for Chinese output. Documents how `updateTime`, the
+  `manageT*case` flags and the "managing multiple resuscitation cases" text differ by language, and adds a
+  "Ranking All 18 Hospitals" section: which column to sort by, tie-breaks, how to treat St John Hospital's zero, and
+  that the data is waiting time, not the number of people waiting. The check now runs the documented parser on all
+  three language files.
+- **hk-traffic**: the archive checks use the most recent day that has versions instead of always yesterday, because
+  the DATA.GOV.HK archive can lag by a day. The skill says the same.
+
 - **hk-finance**: Coin Cart schedule weeks with no service (Lunar New Year 2027) come with `address: null` and the
   notice `Service suspended` / `暫停服務` in `district`. The skill now says so and what to tell the user, and the
   weekly check accepts such a row instead of failing on it. Also documents that a cart can have two shorter records
